@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.1.2';
+const CCM_VERSION = '2.2.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -33,6 +33,8 @@ const I = {
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>',
   mix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9"/><path d="M14 3l1.2 2.3L17.5 6.5l-2.3 1.2L14 10l-1.2-2.3L10.5 6.5l2.3-1.2z"/><path d="M19.5 11.5l.7 1.3 1.3.7-1.3.7-.7 1.3-.7-1.3-1.3-.7 1.3-.7z"/></svg>',
+  expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
   queue: '<svg viewBox="0 0 24 24" fill="none" stroke="#8BE9FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V6"/></svg>',
 };
 
@@ -69,6 +71,11 @@ class MAEasyPlayerCard extends HTMLElement {
     else { this.style.removeProperty('--maep-minh'); this.style.removeProperty('--maep-npminh'); }
     /* compact: smaller transport buttons on one row, for small tablets. */
     this.classList.toggle('compact', !!this._config.compact);
+    /* display_only: a TV / wall view with just art, song info and progress (no menus or buttons). */
+    this.classList.toggle('display', !!this._config.display_only);
+    if (this._config.display_only) { this._view = 'now'; this._queueOpen = false; }
+    /* fullscreen: hide the menu rail and top buttons on Now Playing (expand button, plus auto after fullscreen_idle seconds). */
+    if (!this._fsOn()) { this._fs = false; this.classList.remove('fs'); }
     this._view = this._view || 'now';
     if (this._built) this._renderAll();
   }
@@ -83,7 +90,35 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   connectedCallback() {
-    if (!this._tick) this._tick = setInterval(() => this._tickProgress(), 1000);
+    this._lastTouch = Date.now();
+    if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); }, 1000);
+  }
+
+  /* ---------------- full screen ---------------- */
+  _fsOn() { return !!(this._config && this._config.fullscreen && !this._config.display_only); }
+  _fsIdle() { const v = this._config.fullscreen_idle; return v == null ? 15 : Math.max(0, Number(v) || 0); }
+  /* After leaving full screen by hand, wait longer before going back (fullscreen_return, default 120 seconds). */
+  _fsReturn() { const v = this._config.fullscreen_return; return v == null ? 120 : Math.max(0, Number(v) || 0); }
+  _setFs(on) {
+    on = !!on && this._fsOn() && this._view === 'now';
+    this._lastTouch = Date.now();
+    if (!!this._fs === on) return;
+    this._fsLong = !on;
+    this._fs = on; this.classList.toggle('fs', on);
+    if (on && this._queueOpen) { this._queueOpen = false; this._renderTray(); }
+    requestAnimationFrame(() => this._alignEnds());
+  }
+  /* Go full screen after a stretch with no touches, only on Now Playing while music is playing. */
+  _checkIdle() {
+    if (!this._built || !this._fsOn() || this._fs || this._view !== 'now' || this._queueOpen) return;
+    const idle = this._fsIdle(); if (!idle) return;
+    const s = this._st(this._player), playing = !!s && s.state === 'playing';
+    /* New music starting (after a pause/stop) goes back to the short wait. */
+    if (playing && !this._wasPlaying) this._fsLong = false;
+    this._wasPlaying = playing;
+    if (!playing) return;
+    const wait = this._fsLong ? Math.max(idle, this._fsReturn()) : idle;
+    if (Date.now() - (this._lastTouch || 0) >= wait * 1000) this._setFs(true);
   }
   disconnectedCallback() {
     clearInterval(this._tick); this._tick = null;
@@ -115,6 +150,7 @@ class MAEasyPlayerCard extends HTMLElement {
     root.addEventListener('click', (e) => this._onClick(e));
     root.addEventListener('input', (e) => this._onInput(e));
     root.addEventListener('pointerdown', (e) => this._onPress(e));
+    root.addEventListener('pointerdown', () => { this._lastTouch = Date.now(); }, true);
     root.addEventListener('pointerup', () => clearTimeout(this._pressT));
     root.addEventListener('pointerleave', () => clearTimeout(this._pressT));
     if (window.ResizeObserver) { this._ro = new ResizeObserver(() => this._alignEnds()); this._ro.observe(this); }
@@ -173,6 +209,13 @@ class MAEasyPlayerCard extends HTMLElement {
     if (returnResponse) msg.return_response = true;
     const r = await this._hass.callWS(msg);
     return returnResponse ? r.response : r;
+  }
+  /* before_play_scripts: { player: script } runs (and waits for) a script before starting music on that player,
+     e.g. switch a receiver to its network input so AirPlay is accepted. */
+  async _prep(p) {
+    const sc = p && (this._config.before_play_scripts || {})[p];
+    if (!sc) return;
+    try { await this._svc('script', String(sc).replace(/^script\./, '')); } catch (e) { /* still try to play */ }
   }
   _do(p, okMsg) {
     return Promise.resolve(p).then(() => { if (okMsg) this._toast(okMsg); }).catch((e) => this._toast('Couldn’t do that: ' + ((e && e.message) || e), true));
@@ -392,7 +435,8 @@ class MAEasyPlayerCard extends HTMLElement {
           <button class="sq sm txt" data-a="vol" data-d="1" data-ve="${esc(x.entity)}" aria-label="${esc(x.label)} volume up">+</button>
         </div>`).join('')}
       </div>
-      <div class="npbtns">${active && a.media_content_id && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
+      ${this._fsOn() ? `<button class="fsexit" data-a="fsexit" aria-label="Show menus">${I.collapse}</button>` : ''}
+      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${active && a.media_content_id && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
       <aside class="tray ${this._queueOpen ? 'open' : ''}" aria-label="Up next"></aside>
     </section>`;
   }
@@ -528,6 +572,7 @@ class MAEasyPlayerCard extends HTMLElement {
       const tr = (await this._ma('music/genres/tracks', { item_id: String(id), limit: this._config.genre_shuffle_size || 100, sort_field: 'random' })) || [];
       const uris = tr.map((t) => t.uri).filter(Boolean);
       if (!uris.length) { this._toast('No songs found in ' + name, true); return; }
+      await this._prep(P);
       await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace' }, { entity_id: P });
       this._toast('Playing ' + uris.length + ' ' + name + ' songs');
       this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2000);
@@ -725,6 +770,20 @@ class MAEasyPlayerCard extends HTMLElement {
     return r && r.response;
   }
 
+  /* Play a library item. If Music Assistant can't find the library copy (seen with some YouTube Music
+     playlists), retry straight from the streaming service it came from. */
+  async _playUri(uri, type, enqueue, tgt) {
+    const play = (id) => this._svc('music_assistant', 'play_media', { media_id: id, media_type: type, enqueue }, tgt);
+    try { return await play(uri); } catch (e) {
+      const m = /^library:\/\/(\w+)\/(.+)$/.exec(uri || '');
+      if (!m || !this._mqEntry || !/could not be found/i.test((e && e.message) || '')) throw e;
+      let maps = [];
+      try { const it = await this._ma('music/' + m[1] + 's/get', { item_id: m[2], provider_instance_id_or_domain: 'library' }); maps = ((it && it.provider_mappings) || []).filter((x) => x.available !== false); } catch (_) { throw e; }
+      for (const x of maps) { try { return await play(x.provider_instance + '://' + m[1] + '/' + x.item_id); } catch (_) { /* try the next source */ } }
+      throw e;
+    }
+  }
+
   async _libraryMapping(id, title, artist) {
     const want = this._config.mix_provider || 'plex';
     const m = /^([^:]+):\/\/track\/(.+)$/.exec(id || '');
@@ -794,18 +853,20 @@ class MAEasyPlayerCard extends HTMLElement {
 
   _onClick(e) {
     const b = e.target.closest && e.target.closest('[data-a]');
+    /* In full screen, a tap anywhere that isn't a control brings the menus back. */
+    if (!b && this._fs) { this._setFs(false); return; }
     if (!b) return;
     if (this._suppressClick) { this._suppressClick = false; return; }
     const a = b.dataset.a, P = this._player, H = this._hass;
     const tgt = { entity_id: P };
     switch (a) {
       case 'view':
-        this._view = b.dataset.v; this._focusSearch = this._view === 'search';
+        this._setFs(false); this._view = b.dataset.v; this._focusSearch = this._view === 'search';
         if (this._view === 'discover' && this._disc) this._disc.genre = null;
         if (this._view === 'speakers' && (!this._playersAt || Date.now() - this._playersAt > 30000)) this._loadPlayers().then(() => { if (this._view === 'speakers') this._renderView(); });
         this._renderAll(); if (this._view === 'now') this._loadQueue();
         break;
-      case 'playpause': if (P) this._do(this._svc('media_player', 'media_play_pause', {}, tgt)); break;
+      case 'playpause': if (P) { const ps = this._st(P), starting = !ps || ps.state !== 'playing'; this._do((starting ? this._prep(P) : Promise.resolve()).then(() => this._svc('media_player', 'media_play_pause', {}, tgt))); } break;
       case 'next': if (P) this._do(this._svc('media_player', 'media_next_track', {}, tgt)); break;
       case 'prev': if (P) this._do(this._svc('media_player', 'media_previous_track', {}, tgt)); break;
       case 'stop': this._lastMeta = null; if (P) this._do(this._svc('media_player', 'media_stop', {}, tgt), 'Stopped'); break;
@@ -826,6 +887,8 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'mix': this._instantMix(); break;
+      case 'fs': this._setFs(true); break;
+      case 'fsexit': this._setFs(false); break;
       case 'mute': if (P) {
         /* mute_scripts: { player: script } runs a script instead (e.g. mute a receiver and a second zone together). */
         const ms = (this._config.mute_scripts || {})[P];
@@ -849,7 +912,7 @@ class MAEasyPlayerCard extends HTMLElement {
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
       case 'clearq': if (P && this._mqEntry) this._do(this._svc('mass_queue', 'clear_queue_from_here', { entity: P }).then(() => { this._queue = []; this._renderTray(); setTimeout(() => this._loadQueue(), 800); }), 'Queue cleared'); break;
-      case 'qplay': this._do(this._svc('mass_queue', 'play_queue_item', { entity: P, queue_item_id: b.dataset.id })); break;
+      case 'qplay': this._do(this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: P, queue_item_id: b.dataset.id }))); break;
       case 'qdel': this._queue = this._queue.filter((x) => x.queue_item_id !== b.dataset.id); this._renderTray();
         this._do(this._svc('mass_queue', 'remove_queue_item', { entity: P, queue_item_id: b.dataset.id })); break;
       case 'genre': this._openGenre(b.dataset.id); break;
@@ -857,7 +920,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;
       case 'playitem': {
         if (!P) { this._toast('Choose a speaker first', true); this._view = 'speakers'; this._renderAll(); break; }
-        this._do(this._svc('music_assistant', 'play_media', { media_id: b.dataset.uri, media_type: b.dataset.t, enqueue: 'replace' }, tgt), 'Playing ' + b.dataset.n);
+        this._do(this._prep(P).then(() => this._playUri(b.dataset.uri, b.dataset.t, 'replace', tgt)), 'Playing ' + b.dataset.n);
         this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 2500);
         break;
       }
@@ -873,7 +936,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'ungroup': { const added = this._addedMembers(P); if (added.length) this._do(this._svc('media_player', 'unjoin', {}, { entity_id: added }), 'Ungrouped'); break; }
       case 'move': if (P) {
         const to = b.dataset.e; this._manualAt = Date.now();
-        this._do(this._svc('music_assistant', 'transfer_queue', { source_player: P, auto_play: true }, { entity_id: to }).then(() => {
+        this._do(this._prep(to).then(() => this._svc('music_assistant', 'transfer_queue', { source_player: P, auto_play: true }, { entity_id: to })).then(() => {
           this._player = to; lsSet('maep.player', to); this._sig = null; this._view = 'now'; this._renderAll(); setTimeout(() => this._loadQueue(), 1500);
         }), 'Moving music to ' + this._name(to));
       } break;
@@ -1068,10 +1131,29 @@ img.broken{display:none}
 .rail{overflow-y:auto}.rail::-webkit-scrollbar{display:none}
 :host(.compact) .nav{min-height:54px;gap:2px;font-size:12px;border-radius:18px}:host(.compact) .nav svg{width:24px;height:24px}:host(.compact) .rail{gap:6px}
 :host(.compact) .hrow{grid-auto-columns:140px}:host(.compact) .genres{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}:host(.compact) .gtile{min-height:80px}:host(.compact) .gtile b{font-size:17px}
+:host(.display) .rail,:host(.display) .top,:host(.display) .npbtns,:host(.display) .ctrls,:host(.display) .volrow,:host(.display) .tray,:host(.display) .mini{display:none!important}
+:host(.display) .wrap{gap:0}:host(.display) .main{gap:0}:host(.display) .np{pointer-events:none}
+:host(.display) .titles{margin-top:auto}:host(.display) .prog-wrap{margin-bottom:auto;margin-right:0}
+:host(.display) .title{font-size:44px}:host(.display) .artist{font-size:21px}:host(.display) .kicker{font-size:13px}
+.fsbtn{padding:0 14px}.fslbl{display:none}
+.fsexit{display:none;position:absolute;top:18px;right:18px;z-index:2;width:52px;height:52px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:rgba(10,12,22,.35);color:rgba(236,240,255,.6);align-items:center;justify-content:center}
+.fsexit svg{width:22px;height:22px}
+:host(.fs) .rail,:host(.fs) .top,:host(.fs) .npbtns,:host(.fs) .tray,:host(.fs) .mini{display:none!important}
+:host(.fs) .wrap{gap:0}:host(.fs) .main{gap:0}
+:host(.fs) .fsexit{display:flex}
+:host(.fs) .np{animation:maepfs .4s ease}
+@keyframes maepfs{from{opacity:.55}to{opacity:1}}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20px;border-radius:999px;background:rgba(10,12,22,.92);border:1px solid rgba(74,222,128,.45);color:#fff;font:600 14px Outfit,system-ui,sans-serif;transition:all .25s;z-index:9}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.bad{border-color:rgba(248,113,113,.6)}
 @media (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
+/* Keep album art square: as big as the panel's height allows, up to --artmax of its width (no stretching or cropping). */
+@media (min-width:901px){@supports (width:1cqw){
+.np{container-type:size}
+.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh)}
+:host(.fs) .art,:host(.display) .art{--artmax:60cqw}
+}}
+@media (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
 @media (max-width:900px){.wrap{flex-direction:column}.rail{width:auto;flex-direction:row;overflow-x:auto}.nav{min-width:84px}.spacer{display:none}.np{padding:24px;flex-wrap:wrap}.art{align-self:auto;width:100%;max-width:100%}.titles{padding-right:0;margin-top:56px}.title{font-size:32px}.spk{grid-template-columns:1fr}}
 @media (max-width:700px){
 :host{height:auto}
@@ -1101,6 +1183,7 @@ img.broken{display:none}
 .title{font-size:26px}.artist{font-size:16px}
 .npbtns{position:static;order:5;justify-content:center;flex-wrap:wrap;width:100%}
 .npbtns .qbtn{flex:1 1 0;justify-content:center}
+.fslbl{display:inline}.npbtns .fsbtn{flex-basis:100%;order:-1}
 .ctrls{justify-content:space-between;gap:4px;flex-wrap:nowrap}
 .sq.sm{width:44px;height:44px;border-radius:14px}.sq.sm svg{width:20px;height:20px}
 .sq.md{width:56px;height:56px;border-radius:18px}.sq.md svg{width:26px;height:26px}

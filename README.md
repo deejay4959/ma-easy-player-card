@@ -26,6 +26,15 @@ What that means for you:
 
 ---
 
+## What's new in 2.2.0
+
+- **Full-screen mode:** on Now Playing, hide the navigation rail and the top buttons so the album art and song fill the screen. Playback controls and volume stay. Tap the expand button to go full screen (on phones it's a **Full screen** button under the volume slider); tap the collapse icon in the top-right corner, or anywhere that isn't a control, to bring the menus back. It's off by default: turn it on with `fullscreen: true`.
+- **Auto full screen:** while music is playing on Now Playing, the card goes full screen after 15 seconds without a touch (`fullscreen_idle`). If you leave full screen by hand, it waits 2 minutes before going back (`fullscreen_return`), and new music starting after a pause or stop goes back to the short wait. Set `fullscreen_idle: 0` for manual only (nice on phones).
+- **Display-only mode** (`display_only: true`): a view for a TV or a wall screen with just the album art, song info and progress bar. No menus or buttons.
+- **Run a script before playing** (`before_play_scripts`): for a speaker that needs a step first, such as switching a receiver to its network input so it accepts AirPlay. The card runs the script and waits for it before starting music on that speaker (play, queue jumps, Move music here, and genre shuffles).
+- **Fix: playlists that "could not be found".** Some library items (seen with some YouTube Music playlists) failed to play from the library. The card now retries straight from the streaming service the item came from (needs `mass_queue`).
+- **Album art stays square** at any panel size on desktop and tablet, as big as the panel's height allows, with no stretching or cropping.
+
 ## What's new in 2.1.2
 
 - **Sync groups follow changes you make in Music Assistant.** If you swap or add a speaker in a Music Assistant sync group, the card picks it up right away. Before, the card remembered a group's speakers the first time it saw the group, so after a swap it could show the group as "+1" or "2 speakers" and treat the group's own speaker as an extra one you had added.
@@ -82,6 +91,7 @@ What that means for you:
 
 - Left navigation rail with big buttons; a mini player shows on every other screen
 - Automatically compacts at tablet width; `compact` and `min_height` options for small tablets
+- **Full-screen mode** on Now Playing (button or automatic after a short idle), and a **display-only** mode for TVs and wall screens
 - **Phone layout:** a slim row of icon-only section buttons, the player first, and Stop all music and your toggle buttons below the player
 - Optional **Home** button at the top of the rail for wall tablets that hide the sidebar
 
@@ -109,7 +119,7 @@ What that means for you:
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.1.2` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.2.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -152,6 +162,21 @@ volume_entities:                          # this speaker's volume slider control
 no_group:                                 # can be selected / moved to, never grouped
   - media_player.flaky_speaker
 home_path: /my-tablet/home                # optional Home button at the top of the rail
+fullscreen: true                          # expand button on Now Playing, plus auto full screen
+fullscreen_idle: 15                       # seconds with no touches before auto full screen (0 = manual only)
+fullscreen_return: 120                    # wait after you leave full screen by hand
+before_play_scripts:                      # run a script (and wait for it) before music starts on a speaker
+  media_player.receiver_airplay: script.receiver_to_network
+```
+
+TV or wall display (no menus or buttons):
+
+```yaml
+type: custom:ma-easy-player-card
+entity: media_player.living_room
+display_only: true
+include:
+  - media_player.living_room
 ```
 
 | Option | Type | Default | Description |
@@ -181,6 +206,11 @@ home_path: /my-tablet/home                # optional Home button at the top of t
 | `ma_url` | string | this host, port 8095 | Discover: address of your Music Assistant server, used for artwork. |
 | `compact` | boolean | `false` | Smaller buttons on one row, for small tablets. |
 | `min_height` | number | `640` | Minimum card height in pixels; lower it for small screens. |
+| `fullscreen` | boolean | `false` | Adds an expand button on Now Playing that hides the menus and top buttons (controls and volume stay). |
+| `fullscreen_idle` | number | `15` | Seconds with no touches, while music plays on Now Playing, before the card goes full screen by itself. `0` = manual only. |
+| `fullscreen_return` | number | `120` | After you leave full screen by hand, seconds to wait before it goes back on its own. |
+| `display_only` | boolean | `false` | TV / wall view: only album art, song info and the progress bar. No menus, buttons or touch controls. |
+| `before_play_scripts` | map | none | Speaker → script to run (and wait for) before music starts on that speaker, e.g. switching a receiver's input. |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |
 
 **Tip:** the card is designed to fill a large area. It works best in a **panel** view or a large grid area on a wall-tablet dashboard.
