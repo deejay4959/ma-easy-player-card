@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.2.0';
+const CCM_VERSION = '2.3.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -35,7 +35,21 @@ const I = {
   mix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L15 9"/><path d="M14 3l1.2 2.3L17.5 6.5l-2.3 1.2L14 10l-1.2-2.3L10.5 6.5l2.3-1.2z"/><path d="M19.5 11.5l.7 1.3 1.3.7-1.3.7-.7 1.3-.7-1.3-1.3-.7 1.3-.7z"/></svg>',
   expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+  save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M18 13v8M14 17h8"/></svg>',
   queue: '<svg viewBox="0 0 24 24" fill="none" stroke="#8BE9FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V6"/></svg>',
+  lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4.5"/><path d="M12.3 11.7L4 20l1.5 1.5 8.3-8.3"/><path d="M13 6l5 5"/></svg>',
+};
+
+/* Lyrics come from LRCLIB (lrclib.net), the free public lyrics database Music Assistant also uses. */
+const parseLrc = (txt) => {
+  const out = [];
+  String(txt || '').split(/\r?\n/).forEach((ln) => {
+    const tags = [...ln.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
+    if (!tags.length) return;
+    const text = ln.replace(/\[[^\]]*\]/g, '').trim();
+    tags.forEach((t) => out.push({ t: (+t[1]) * 60 + parseFloat(t[2].replace(':', '.')), text }));
+  });
+  return out.sort((a, b) => a.t - b.t);
 };
 
 const NAV = [
@@ -92,6 +106,7 @@ class MAEasyPlayerCard extends HTMLElement {
   connectedCallback() {
     this._lastTouch = Date.now();
     if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); }, 1000);
+    if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
   }
 
   /* ---------------- full screen ---------------- */
@@ -122,6 +137,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this._tick); this._tick = null;
+    clearInterval(this._lyrTick); this._lyrTick = null;
   }
 
   /* ---------------- setup ---------------- */
@@ -129,6 +145,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._built = true;
     this._lib = {}; this._libSort = {}; this._libMore = {};
     this._queue = []; this._queueOpen = false;
+    this._lyricsOn = lsGet('maep.lyrics', false); this._lyrCache = {}; this._lyrIdx = -2;
     this._search = { q: '', type: 'all', results: null, busy: false };
     this._searchSeq = 0;
     /* Use the last-picked speaker only if this card offers it; otherwise start on the card's own entity. */
@@ -239,10 +256,12 @@ class MAEasyPlayerCard extends HTMLElement {
     const children = new Set();
     /* Hide a group's members only when this card actually offers that group. */
     all.forEach((e) => { const s = H.states[e]; if (s && s.attributes.mass_player_type === 'group' && !ex.has(e) && (!inc.length || inc.includes(e))) (this._baseMembers(e) || []).forEach((m) => children.add(m)); });
-    return all.map((e) => H.states[e]).filter((s) => s && s.state !== 'unavailable' && !ex.has(s.entity_id) && !children.has(s.entity_id) && (!inc.length || inc.includes(s.entity_id))
-      && ((s.attributes.supported_features || 0) & 512)
+    /* A speaker with a before_play_scripts entry stays listed while offline: its script wakes it when you play. */
+    const wake = this._config.before_play_scripts || {};
+    return all.map((e) => H.states[e]).filter((s) => s && (s.state !== 'unavailable' || !!wake[s.entity_id]) && !ex.has(s.entity_id) && !children.has(s.entity_id) && (!inc.length || inc.includes(s.entity_id))
+      && (((s.attributes.supported_features || 0) & 512) || s.state === 'unavailable')
       /* MA also makes "dashboard" copies of some players (no mass_player_type) — hide those unless listed in include. */
-      && (s.attributes.mass_player_type || inc.includes(s.entity_id)))
+      && (s.attributes.mass_player_type || inc.includes(s.entity_id) || !!wake[s.entity_id]))
       .sort((a, b) => this._pinRank(a.entity_id) - this._pinRank(b.entity_id) || (a.attributes.friendly_name || '').localeCompare(b.attributes.friendly_name || ''));
   }
 
@@ -364,7 +383,96 @@ class MAEasyPlayerCard extends HTMLElement {
     else if (v === 'discover') { el.innerHTML = this._htmlDiscover(); this._loadDiscover(); }
     else if (v === 'search') { el.innerHTML = this._htmlSearch(); const inp = el.querySelector('input'); if (inp && this._focusSearch) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
     else { el.innerHTML = this._htmlLibrary(v); if (!this._lib[v]) this._loadLib(v); }
-    if (v === 'now') { this._applyWash(); this._renderTray(); this._tickProgress(); requestAnimationFrame(() => this._alignEnds()); }
+    if (v === 'now') { this._applyWash(); this._renderTray(); this._tickProgress(); this._lyrIdx = -2; requestAnimationFrame(() => { this._alignEnds(); this._tickLyrics(true); }); }
+  }
+
+  /* ---------------- lyrics ---------------- */
+  /* lyrics: true adds a Lyrics button on Now Playing; the album art swaps for scrolling, time-synced lyrics.
+     lyrics_offset (seconds, default 0) nudges the timing if a speaker runs ahead of or behind the card. */
+  /* lyrics_entity: an input_boolean shared by every screen, so turning lyrics on anywhere turns them on everywhere (TVs included).
+     Without it, each screen remembers its own choice. */
+  _lyrOn() {
+    const le = this._config.lyrics_entity, s = le && this._st(le);
+    return s ? s.state === 'on' : !!this._lyricsOn;
+  }
+  _lyrShown(active) { return !!(this._config.lyrics && this._lyrOn() && active); }
+  _lyrKey(m) { return [m.title, m.artist, m.album, Math.round(m.dur || 0)].join('|'); }
+  /* This screen's clock vs Home Assistant's, in ms (positive = this screen runs fast). Every few seconds, compare now with the
+     newest last_updated across all states; network delay only adds to the gap, so the smallest recent sample is the best estimate. */
+  _clockSkew() {
+    const now = Date.now();
+    if (this._hass && (!this._skewAt || now - this._skewAt > 5000)) {
+      this._skewAt = now;
+      let mx = 0; const S = this._hass.states;
+      for (const k in S) { const t = Date.parse(S[k].last_updated); if (t > mx) mx = t; }
+      const d = now - mx;
+      if (mx && Math.abs(d) < 600000) this._skewS = (this._skewS || []).concat([d]).slice(-12);
+    }
+    const s = this._skewS;
+    return s && s.length ? Math.min.apply(null, s) : 0;
+  }
+  _posNow(s) {
+    const a = s.attributes, dur = a.media_duration || 0;
+    let pos = a.media_position || 0;
+    if (s.state === 'playing' && a.media_position_updated_at) pos += Math.max(0, Date.now() - this._clockSkew() - new Date(a.media_position_updated_at).getTime()) / 1000;
+    return dur ? Math.min(pos, dur) : pos;
+  }
+  _htmlLyrics(m) {
+    const key = this._lyrKey(m);
+    let L = this._lyrCache[key];
+    if (L && L.error && Date.now() - L.at > 60000) { delete this._lyrCache[key]; L = null; }
+    const wrap = (inner, cls) => `<div class="lyrbox ${cls || ''}" data-k="${esc(key)}">${inner}</div>`;
+    if (!L) { this._loadLyrics(m, key); return wrap('<p class="lyrmsg">Finding lyrics…</p>'); }
+    if (L.error) return wrap('<p class="lyrmsg">Couldn’t reach the lyrics service</p>');
+    if (L.instrumental) return wrap('<p class="lyrmsg">Instrumental</p>');
+    if (L.lines) return wrap(`<div class="lyrin">${L.lines.map((x, i) => `<p class="ll" data-a="lseek" data-t="${x.t}" data-i="${i}">${x.text ? esc(x.text) : '♪'}</p>`).join('')}</div>`);
+    if (L.plain) return wrap(`<div class="lyrin"><p class="lyrnote">Lyrics not synced to this song</p>${L.plain.map((t) => `<p class="ll">${esc(t) || '&nbsp;'}</p>`).join('')}</div>`, 'plain');
+    return wrap('<p class="lyrmsg">No lyrics found for this song</p>');
+  }
+  async _loadLyrics(m, key) {
+    if (this._lyrBusy === key) return;
+    this._lyrBusy = key;
+    let res;
+    try { res = await this._fetchLyrics(m); } catch (e) { res = { error: true, at: Date.now() }; }
+    this._lyrCache[key] = res;
+    if (this._lyrBusy === key) this._lyrBusy = null;
+    const box = this.shadowRoot.querySelector('.art.lyr');
+    if (box && this._view === 'now' && this._lastMeta && this._lyrKey(this._lastMeta) === key) {
+      box.innerHTML = this._htmlLyrics(this._lastMeta); this._lyrIdx = -2; this._tickLyrics(true);
+    }
+  }
+  async _fetchLyrics(m) {
+    const base = 'https://lrclib.net/api/';
+    const title = String(m.title || '').trim(), artist = String(m.artist || '').trim(), dur = +m.dur || 0;
+    const q = (o) => Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+    const get = async (url) => { const r = await fetch(url); if (r.status === 404) return null; if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+    const pack = (h) => h.syncedLyrics ? { lines: parseLrc(h.syncedLyrics) } : h.plainLyrics ? { plain: String(h.plainLyrics).split(/\r?\n/) } : h.instrumental ? { instrumental: true } : null;
+    let hit = null;
+    if (dur) { try { hit = await get(base + 'get?' + q({ track_name: title, artist_name: artist, album_name: m.album || '', duration: Math.round(dur) })); } catch (e) { /* try a search */ } }
+    if (hit && hit.syncedLyrics) return pack(hit);
+    const first = artist.split(/,|&|\s+feat\.?\s+|\s+ft\.?\s+/i)[0].trim();
+    const clean = title.replace(/\s*[([][^)\]]*(remaster|live|version|mono|stereo|edit|mix|deluxe)[^)\]]*[)\]]/ig, '').replace(/\s+-\s+.*(remaster|version|edit|mix).*$/i, '').trim();
+    const list = (await get(base + 'search?' + q({ track_name: clean || title, artist_name: first }))) || [];
+    const near = (x) => !dur || !x.duration || Math.abs(x.duration - dur) <= 6;
+    const best = list.find((x) => x.syncedLyrics && near(x)) || (hit && pack(hit) ? hit : null) || list.find((x) => x.plainLyrics && near(x)) || list.find((x) => x.plainLyrics) || list.find((x) => x.instrumental);
+    return (best && pack(best)) || { none: true };
+  }
+  /* Highlight the current line and keep it in the middle. */
+  _tickLyrics(jump) {
+    if (!this._hass || this._view !== 'now') return;
+    const box = this.shadowRoot.querySelector('.lyrbox'); if (!box) return;
+    const L = this._lyrCache[box.dataset.k]; if (!L || !L.lines) return;
+    const s = this._st(this._player); if (!s) return;
+    const pos = this._posNow(s) + (Number(this._config.lyrics_offset) || 0);
+    let i = -1;
+    for (let k = 0; k < L.lines.length; k++) { if (L.lines[k].t <= pos + 0.15) i = k; else break; }
+    if (i === this._lyrIdx && !jump) return;
+    this._lyrIdx = i;
+    const els = box.querySelectorAll('.ll');
+    els.forEach((el, k) => { el.classList.toggle('on', k === i); el.classList.toggle('past', k < i); });
+    const el = els[Math.max(0, i)]; if (!el) return;
+    const top = el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2;
+    if (box.scrollTo) box.scrollTo({ top: Math.max(0, top), behavior: jump ? 'auto' : 'smooth' }); else box.scrollTop = Math.max(0, top);
   }
 
   _renderMini() {
@@ -408,7 +516,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const pic = active ? m.pic : null;
     return `<section class="np">
       <div class="wash"></div>
-      <div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="Album art">` : I.note}</div>
+      ${this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>` : `<div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="Album art">` : I.note}</div>`}
       <div class="info">
         <div class="titles">
           <span class="kicker">${esc(kicker)}</span>
@@ -436,7 +544,7 @@ class MAEasyPlayerCard extends HTMLElement {
         </div>`).join('')}
       </div>
       ${this._fsOn() ? `<button class="fsexit" data-a="fsexit" aria-label="Show menus">${I.collapse}</button>` : ''}
-      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${active && a.media_content_id && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
+      <div class="npbtns">${this._fsOn() ? `<button class="qbtn fsbtn" data-a="fs" aria-label="Full screen" title="Full screen">${I.expand}<span class="fslbl">Full screen</span></button>` : ''}${this._config.lyrics && active ? `<button class="qbtn lyrbtn ${this._lyrOn() ? 'lit' : ''}" data-a="lyrics" aria-label="${this._lyrOn() ? 'Hide lyrics' : 'Show lyrics'}">${I.lyrics}<span>Lyrics</span></button>` : ''}${active && a.media_content_id && this._config.instant_mix !== false ? `<button class="qbtn mixbtn" data-a="mix">${I.mix}<span>Instant mix</span></button>` : ''}<button class="qbtn" data-a="queue">${I.queue}<span>Up next${this._queue.length ? ' · ' + this._queue.length : ''}</span></button></div>
       <aside class="tray ${this._queueOpen ? 'open' : ''}" aria-label="Up next"></aside>
     </section>`;
   }
@@ -446,7 +554,7 @@ class MAEasyPlayerCard extends HTMLElement {
     t.classList.toggle('open', this._queueOpen);
     const q = this._queue;
     t.innerHTML = `<div class="trayhead"><h3>Up next · ${q.length ? q.length + ' songs' : 'empty'}</h3>
-        <div class="row"><button class="pill red sm" data-a="clearq">Clear</button><button class="circ" data-a="queue" aria-label="Close queue">${I.chevRight}</button></div></div>
+        <div class="row">${this._config.save_playlist && q.length ? `<button class="pill green sm savebtn" data-a="saveq" aria-label="Save as a playlist">${I.save}<span>Save</span></button>` : ''}<button class="pill red sm" data-a="clearq">Clear</button><button class="circ" data-a="queue" aria-label="Close queue">${I.chevRight}</button></div></div>
       <div class="qlist">${!this._mqEntry ? '<p class="muted">Install “Music Assistant Queue Actions” (mass_queue) to see the queue.</p>' :
         q.length ? q.map((it) => `<div class="qitem">
           <button class="qmain" data-a="qplay" data-id="${esc(it.queue_item_id)}">
@@ -624,7 +732,7 @@ class MAEasyPlayerCard extends HTMLElement {
         const e = s.entity_id, isLeader = e === leader, inGroup = added.includes(e), otherLeader = !isLeader && !inGroup ? this._leaderOf(e) : null;
         const solo = (this._config.no_group || []).includes(e) || (this._config.no_group || []).includes(leader);
         const can = leader && !isLeader && !solo && this._canGroup(leader, e);
-        const st = s.state === 'playing' ? 'Playing' + (s.attributes.media_title ? ' · ' + s.attributes.media_title : '') : s.state === 'paused' ? 'Paused' : 'Idle';
+        const st = s.state === 'playing' ? 'Playing' + (s.attributes.media_title ? ' · ' + s.attributes.media_title : '') : s.state === 'paused' ? 'Paused' : s.state === 'unavailable' ? 'Asleep · wakes when you play' : 'Idle';
         const status = isLeader ? 'Controlling · ' + st : inGroup ? 'In this group' : otherLeader ? 'Grouped with ' + this._name(otherLeader) : st;
         let btn;
         if (isLeader) btn = '<span class="tag">Main</span>';
@@ -669,7 +777,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + (((this._st(this._volEnt(this._player)) || {}).attributes || {}).volume_level) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',');
+    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + (((this._st(this._volEnt(this._player)) || {}).attributes || {}).volume_level) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
@@ -690,7 +798,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const s = this._st(this._player); if (!s) return;
     const a = s.attributes, dur = a.media_duration || 0;
     let pos = a.media_position || 0;
-    if (s.state === 'playing' && a.media_position_updated_at) pos += (Date.now() - new Date(a.media_position_updated_at).getTime()) / 1000;
+    if (s.state === 'playing' && a.media_position_updated_at) pos += Math.max(0, Date.now() - this._clockSkew() - new Date(a.media_position_updated_at).getTime()) / 1000;
     if (dur) pos = Math.min(pos, dur);
     const f = this.shadowRoot.querySelector('.progfill'), t = this.shadowRoot.querySelector('.t-pos');
     if (f) f.style.width = (dur ? (pos / dur) * 100 : 0) + '%';
@@ -824,9 +932,89 @@ class MAEasyPlayerCard extends HTMLElement {
       }
       if (!uris.length) { this._toast('No similar songs found in your library', true); return; }
       await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace_next' }, { entity_id: P });
+      /* Remember where the mix started (the seed song) so Save can include songs already played. */
+      this._mixFrom = { player: P, title: a.media_title || 'Instant mix', uri: a.media_content_id };
+      lsSet('maep.mix.' + P, this._mixFrom);
       this._toast('Instant mix: ' + uris.length + ' songs from your library');
       setTimeout(() => this._loadQueue(), 1500);
     } catch (e) { this._toast('Instant mix failed: ' + ((e && e.message) || e), true); }
+  }
+
+  /* In-card name box. The browser's prompt() can leave a tablet's on-screen keyboard up afterwards;
+     this one blurs its input and removes itself, so the keyboard closes. Resolves to the trimmed name, or '' if cancelled. */
+  _askName(label, def) {
+    return new Promise((resolve) => {
+      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+      const box = document.createElement('div'); box.className = 'ask';
+      box.innerHTML = `<form class="askcard"><label class="sec" for="maep-ask">${esc(label)}</label>
+        <input id="maep-ask" type="text" autocomplete="off" enterkeyhint="done" value="${esc(def || '')}">
+        <div class="row askbtns"><button type="button" class="pill sm" data-x="cancel">Cancel</button><button type="submit" class="pill sm green">Save</button></div></form>`;
+      const inp = box.querySelector('input');
+      let fin = false;
+      const done = (v) => { if (fin) return; fin = true; inp.blur(); box.remove(); resolve(v); };
+      box.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); done(inp.value.trim()); });
+      box.querySelector('[data-x="cancel"]').addEventListener('click', () => done(''));
+      box.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === box) done(''); });
+      root.appendChild(box);
+      setTimeout(() => { inp.focus(); inp.select(); }, 60);
+    });
+  }
+
+  /* In-card multiple-choice box: resolves to the picked value, or '' for Cancel / a tap outside. */
+  _askChoice(label, opts) {
+    return new Promise((resolve) => {
+      const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
+      const box = document.createElement('div'); box.className = 'ask';
+      box.innerHTML = `<div class="askcard"><span class="askq">${esc(label)}</span>
+        <div class="row wrap askbtns"><button type="button" class="pill sm" data-x="">Cancel</button>${opts.map(([v, l, c]) => `<button type="button" class="pill sm ${c || ''}" data-x="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
+      let fin = false;
+      const done = (v) => { if (fin) return; fin = true; box.remove(); resolve(v); };
+      box.addEventListener('click', (e) => { e.stopPropagation(); const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x); else if (e.target === box) done(''); });
+      root.appendChild(box);
+    });
+  }
+
+  /* save_playlist: save the current song plus everything in Up next as a new Music Assistant playlist. */
+  async _saveQueue() {
+    const P = this._player, st = this._st(P);
+    if (!P || !this._mqEntry) { this._toast('Saving needs the Music Assistant Queue Actions integration', true); return; }
+    const curId = st && st.attributes.media_content_id;
+    let mf = (this._mixFrom && this._mixFrom.player === P ? this._mixFrom : null) || lsGet('maep.mix.' + P, null);
+    /* The whole queue, including songs that already played. */
+    let list = [];
+    try { const r = await this._svc('mass_queue', 'get_queue_items', { entity: P, limit_before: 500, limit_after: 500 }, null, true); list = (r && r[P]) || []; } catch (e) { /* fall back to Up next */ }
+    const ci = list.findIndex((it) => it.media_content_id === curId);
+    let picked;
+    if (ci < 0) { await this._loadQueue(); picked = [curId].concat(this._queue.map((it) => it.media_content_id)); mf = null; }
+    else {
+      /* Start at the mix's seed song if it's still in the queue; otherwise ask about earlier songs. */
+      let start = -1;
+      if (mf && mf.uri) for (let i = ci; i >= 0; i--) if (list[i].media_content_id === mf.uri) { start = i; break; }
+      if (start < 0) {
+        mf = null; start = ci;
+        if (ci > 0) {
+          const pick = await this._askChoice('Include the ' + ci + ' song' + (ci === 1 ? '' : 's') + ' that already played?', [['no', 'No, start with this song'], ['yes', 'Yes, include them', 'green']]);
+          if (!pick) return;
+          if (pick === 'yes') start = 0;
+        }
+      }
+      picked = list.slice(start).map((it) => it.media_content_id);
+    }
+    const uris = [];
+    picked.forEach((u) => { if (u && !uris.includes(u)) uris.push(u); });
+    if (!uris.length) { this._toast('Nothing in the queue to save', true); return; }
+    const def = mf ? 'Mix · ' + mf.title : 'Up next · ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const name = await this._askName('Name this playlist · ' + uris.length + ' songs', def);
+    if (!name) return;
+    this._toast('Saving “' + name + '”…');
+    try {
+      const pl = await this._ma('music/playlists/create_playlist', { name });
+      const id = pl && (pl.item_id != null ? pl.item_id : pl.id);
+      if (id == null) throw new Error('Music Assistant didn’t return the new playlist');
+      await this._ma('music/playlists/add_playlist_tracks', { db_playlist_id: String(id), uris });
+      this._lib.playlists = null;
+      this._toast('Saved “' + name + '” · ' + uris.length + ' songs');
+    } catch (e) { this._toast('Couldn’t save the playlist: ' + ((e && e.message) || e), true); }
   }
 
   /* ---------------- events ---------------- */
@@ -887,6 +1075,14 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'mix': this._instantMix(); break;
+      case 'lyrics': {
+        const le = this._config.lyrics_entity;
+        if (le && this._st(le)) this._do(this._svc('homeassistant', this._lyrOn() ? 'turn_off' : 'turn_on', {}, { entity_id: le }));
+        else { this._lyricsOn = !this._lyricsOn; lsSet('maep.lyrics', this._lyricsOn); this._renderView(); }
+        break;
+      }
+      case 'lseek': if (P) this._do(this._svc('media_player', 'media_seek', { seek_position: Math.max(0, Math.round((+b.dataset.t - (Number(this._config.lyrics_offset) || 0)) * 10) / 10) }, tgt)); break;
+      case 'saveq': this._saveQueue(); break;
       case 'fs': this._setFs(true); break;
       case 'fsexit': this._setFs(false); break;
       case 'mute': if (P) {
@@ -942,8 +1138,9 @@ class MAEasyPlayerCard extends HTMLElement {
       } break;
       case 'savepreset': {
         const added = this._addedMembers(P); if (!added.length) break;
-        const name = prompt('Name this group (e.g. "Downstairs")', '');
-        if (name && name.trim()) { const saved = lsGet('maep.presets', []); saved.push({ name: name.trim(), leader: P, members: added }); lsSet('maep.presets', saved); this._renderView(); this._toast('Saved “' + name.trim() + '”'); }
+        this._askName('Name this group (e.g. "Downstairs")', '').then((name) => {
+          if (name) { const saved = lsGet('maep.presets', []); saved.push({ name, leader: P, members: added }); lsSet('maep.presets', saved); this._renderView(); this._toast('Saved “' + name + '”'); }
+        });
         break;
       }
       case 'preset': {
@@ -1048,6 +1245,7 @@ img.broken{display:none}
 .tray{position:absolute;top:12px;right:12px;bottom:12px;width:360px;max-width:calc(100% - 24px);z-index:3;display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:26px;border:1px solid rgba(255,255,255,.16);background:rgba(10,12,22,.84);backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);box-shadow:-24px 0 60px -20px rgba(0,0,0,.8);transition:transform .35s ease,opacity .35s ease;transform:translateX(calc(100% + 24px));opacity:0;pointer-events:none}
 .tray.open{transform:none;opacity:1;pointer-events:auto}
 .trayhead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.trayhead .savebtn{padding:0 12px 0 10px;gap:6px}
 .trayhead h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:rgba(226,232,255,.8)}
 .qlist{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
 .qitem,.trow{display:flex;align-items:center;gap:8px;min-height:56px;padding:4px 6px;border-radius:16px;background:rgba(255,255,255,.05)}
@@ -1143,72 +1341,30 @@ img.broken{display:none}
 :host(.fs) .fsexit{display:flex}
 :host(.fs) .np{animation:maepfs .4s ease}
 @keyframes maepfs{from{opacity:.55}to{opacity:1}}
-.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20px;border-radius:999px;background:rgba(10,12,22,.92);border:1px solid rgba(74,222,128,.45);color:#fff;font:600 14px Outfit,system-ui,sans-serif;transition:all .25s;z-index:9}
-.toast.show{opacity:1;transform:translate(-50%,0)}
-.toast.bad{border-color:rgba(248,113,113,.6)}
-@media (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
-/* Keep album art square: as big as the panel's height allows, up to --artmax of its width (no stretching or cropping). */
-@media (min-width:901px){@supports (width:1cqw){
-.np{container-type:size}
-.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh)}
-:host(.fs) .art,:host(.display) .art{--artmax:60cqw}
-}}
-@media (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
-@media (max-width:900px){.wrap{flex-direction:column}.rail{width:auto;flex-direction:row;overflow-x:auto}.nav{min-width:84px}.spacer{display:none}.np{padding:24px;flex-wrap:wrap}.art{align-self:auto;width:100%;max-width:100%}.titles{padding-right:0;margin-top:56px}.title{font-size:32px}.spk{grid-template-columns:1fr}}
-@media (max-width:700px){
-:host{height:auto}
-.wrap{flex-direction:column;gap:12px;min-height:0;height:auto}
-.rail{width:auto;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:6px;gap:6px;border-radius:20px}
-.rail [data-v="speakers"]{display:none}
-.rail::-webkit-scrollbar{display:none}
-.nav{width:auto;min-width:0;min-height:46px;flex:none;border-radius:14px;gap:0}
-.nav span{display:none}
-.nav svg{width:22px;height:22px}
-.spacer,.raildiv{display:none}
-.main{gap:12px}
-.vtitle{display:none}
-.top{width:100%}
-.topbtns{width:100%;flex-wrap:wrap;gap:8px}
-.topbtns .pill{flex:1 1 auto;justify-content:center;height:44px;font-size:14px;padding:0 12px}
-.topbtns .pill.green{flex-basis:100%;order:-1}
-.acts{display:flex;gap:8px;width:100%}
-.acts .pill{flex:1 1 0;justify-content:center;height:44px;font-size:14px;padding:0 12px}
-.main.isnow .top,.main.isnow .topbtns{display:contents}
-.main.isnow .acts{order:2}
-.view,.view.scroll{overflow:visible;min-height:0;padding-right:0}
-.np{flex-direction:column;flex-wrap:nowrap;min-height:0;padding:16px;gap:16px;border-radius:28px}
-.art{width:100%;max-width:100%;align-self:stretch;flex:none}
-.info{flex:none;width:100%;gap:14px;padding:0}
-.titles{margin-top:0}
-.title{font-size:26px}.artist{font-size:16px}
-.npbtns{position:static;order:5;justify-content:center;flex-wrap:wrap;width:100%}
-.npbtns .qbtn{flex:1 1 0;justify-content:center}
-.fslbl{display:inline}.npbtns .fsbtn{flex-basis:100%;order:-1}
-.ctrls{justify-content:space-between;gap:4px;flex-wrap:nowrap}
-.sq.sm{width:44px;height:44px;border-radius:14px}.sq.sm svg{width:20px;height:20px}
-.sq.md{width:56px;height:56px;border-radius:18px}.sq.md svg{width:26px;height:26px}
-.bigplay{width:76px;height:76px}.bigplay svg{width:34px;height:34px}
-.stopbtn svg{width:18px;height:18px}
-.prog-wrap,.volrow{margin-right:0!important}
-.volrow{gap:10px}.volico svg{width:24px;height:24px}
-.tray{position:fixed;left:8px;right:8px;top:auto;bottom:96px;height:68vh;width:auto;max-width:none;z-index:20;transform:translateY(120%)}
-.tray.open{transform:none}
-.grid,.grid.pl{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.tile{padding:8px;border-radius:18px}
-.spk{grid-template-columns:1fr}
-.scard{flex-wrap:wrap}
-.sbtns{width:100%;justify-content:flex-end}
-.tracks{grid-template-columns:1fr}
-.searchbox{padding:14px;border-radius:24px}
-.sinput{height:52px}.sinput input{font-size:17px}
-.libhead .row{flex-wrap:wrap}
-.groupbox{padding:14px}
-.gsum{font-size:17px}
-.mini{position:sticky;bottom:96px;z-index:4}
-}
-`;
-
-if (!customElements.get('ma-easy-player-card')) customElements.define('ma-easy-player-card', MAEasyPlayerCard);
-window.customCards = window.customCards || [];
-window.customCards.push({ type: 'ma-easy-player-card', name: 'MA Easy Player', description: 'Simple, touch-friendly Music Assistant player with library, queue tray and easy speaker grouping.', documentationURL: 'https://github.com/deejay4959/ma-easy-player-card' });
-console.info('%c MA-EASY-PLAYER %c ' + CCM_VERSION, 'background:#4ADE80;color:#06120A;font-weight:700', 'color:#4ADE80');
+:host(.display) .ll{font-size:26px;opacity:.3}:host(.display) .ll.past{opacity:.18}:host(.display) .ll.on{opacity:1}:host(.display) .lyrin{gap:16px}
+:host(.display) .art.lyr{background:rgba(5,6,12,.68)}
+.ask{position:fixed;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding-top:7vh;background:rgba(5,6,12,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.askcard{width:min(580px,92vw);display:flex;flex-direction:column;gap:16px;padding:22px;border-radius:28px;border:1px solid rgba(139,233,255,.4);background:rgba(10,12,22,.95);box-shadow:0 30px 70px -20px rgba(0,0,0,.9);font-family:Outfit,Inter,system-ui,sans-serif;color:var(--tx)}
+.askcard input{height:60px;padding:0 18px;border-radius:18px;border:1px solid rgba(139,233,255,.45);background:rgba(5,6,12,.6);color:#fff;font:inherit;font-size:21px;outline:none}
+.askcard input:focus{border-color:var(--c)}
+.askbtns{justify-content:flex-end}
+.askq{font-size:20px;font-weight:600;color:#fff;margin:2px 4px;line-height:1.3}
+.art.lyr{background:rgba(5,6,12,.55);border:1px solid rgba(255,255,255,.1);box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.12)}
+.lyrbox{position:absolute;inset:0;overflow-y:auto;padding:0 26px;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 16%,#000 84%,transparent);mask-image:linear-gradient(transparent,#000 16%,#000 84%,transparent)}
+.lyrbox::-webkit-scrollbar{display:none}
+.lyrin{padding:45% 0;display:flex;flex-direction:column;gap:18px}
+.ll{margin:0;padding:0 4%;font-size:28px;font-weight:600;line-height:1.25;text-align:center;color:#ECF0FF;opacity:.38;cursor:pointer;transition:opacity .35s,transform .35s}
+.ll.past{opacity:.22}
+.ll.on{color:#fff;opacity:1;transform:scale(1.06)}
+.lyrbox.plain .lyrin{padding:60px 0;gap:6px}
+.lyrbox.plain .ll{cursor:default;font-size:21px;font-weight:500;opacity:.85}
+.lyrnote{margin:0 0 14px;text-align:center;font-size:12px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--mut)}
+.lyrmsg{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:20px;color:var(--mut)}
+.lyrbtn svg{color:var(--c)}
+.qbtn.lit{border-color:rgba(74,222,128,.65);background:rgba(74,222,128,.24)}
+@media (max-width:1400px){.ll{font-size:30px}.lyrin{gap:16px}}
+/* Full screen on tablets: the art grows, so keep all transport buttons on one row. */
+:host(.fs) .ctrls{flex-wrap:nowrap}
+@media (min-width:701px) and (max-width:1400px){:host(.fs) .ctrls{gap:10px}:host(.fs) .sq.sm{width:48px;height:48px;border-radius:16px}:host(.fs) .sq.sm svg{width:21px;height:21px}:host(.fs) .sq.md{width:60px;height:60px;border-radius:20px}:host(.fs) .sq.md svg{width:27px;height:27px}:host(.fs) .bigplay{width:86px;height:86px}:host(.fs) .bigplay svg{width:38px;height:38px}:host(.fs) .stopbtn svg{width:18px;height:18px}}
+@media (max-width:700px){.ll{font-size:19px}.lyrin{gap:12px}.lyrbox{padding:0 16px}}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20p
