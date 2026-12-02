@@ -26,6 +26,14 @@ What that means for you:
 
 ---
 
+## What's new in 2.3.0
+
+- **Lyrics** (`lyrics: true`): a **Lyrics** button on Now Playing swaps the album art for scrolling, time-synced lyrics. The current line is highlighted and kept in the middle, upcoming lines are dimmed, and lines already sung are dimmer still. Lyrics stay up in full-screen mode. Tap a line to jump the song to that spot. Songs that only have plain (unsynced) lyrics show them as a list you can scroll. Lyrics come from [LRCLIB](https://lrclib.net), a free public lyrics database (the same one Music Assistant uses), so there's nothing to install or sign up for; the screen showing the card just needs internet access. Each screen remembers whether you left lyrics on, or point every card at one `input_boolean` with `lyrics_entity` so lyrics turn on and off everywhere at once, including TV views. With `display_only: true` plus `lyrics: true`, a TV or wall screen shows the lyrics in place of the album art whenever that switch is on. If the highlight runs a little ahead of or behind the singing on your speaker, nudge it with `lyrics_offset` (seconds).
+- **Save the queue as a playlist** (`save_playlist: true`): a green **Save** button in the Up next tray saves the current song plus everything up next as a new playlist in your Music Assistant library (needs `mass_queue`). After an Instant mix, the playlist starts at the song the mix was built from, so it includes the mix songs that already played. Otherwise, if songs already played, the card asks whether to include them.
+- **Progress and lyrics stay in step on every screen:** the card now corrects for a screen whose clock is a few seconds off from Home Assistant's, so the progress bar and lyrics highlight match across tablets, phones and TVs.
+- **Speakers that wake up when you play:** a speaker listed in `before_play_scripts` now stays on the Speakers screen while it's offline (shown as "Asleep · wakes when you play"). Pick it and press play, and its script runs first, for example to start a TV's kiosk app over ADB before the music begins.
+- **Name boxes inside the card:** naming a playlist or a one-tap group now uses a box inside the card instead of the browser's pop-up, which could leave a tablet's on-screen keyboard stuck open.
+
 ## What's new in 2.2.0
 
 - **Full-screen mode:** on Now Playing, hide the navigation rail and the top buttons so the album art and song fill the screen. Playback controls and volume stay. Tap the expand button to go full screen (on phones it's a **Full screen** button under the volume slider); tap the collapse icon in the top-right corner, or anywhere that isn't a control, to bring the menus back. It's off by default: turn it on with `fullscreen: true`.
@@ -66,6 +74,8 @@ What that means for you:
 - Tap the progress bar to jump within a song; tap or use − / + to set volume
 - Tap the speaker icon beside the volume slider to **mute / unmute**
 - **Up next** slide-out tray: tap a song to jump to it, ✕ to remove it, **Clear** to empty the rest of the queue
+- **Lyrics:** optional time-synced lyrics in place of the album art, with the current line highlighted (tap a line to jump there)
+- **Save as playlist:** optional button that saves what's playing and up next as a Music Assistant playlist
 - **Instant mix:** one tap replaces everything after the current song with up to 50 sonically similar songs **from your own library** (see [Instant mix](#instant-mix))
 - **Follows the music:** when a speaker starts playing music from Music Assistant, the card switches to it automatically (unless you picked a speaker yourself in the last 2 minutes)
 
@@ -119,7 +129,7 @@ What that means for you:
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.2.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.3.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -165,6 +175,9 @@ home_path: /my-tablet/home                # optional Home button at the top of t
 fullscreen: true                          # expand button on Now Playing, plus auto full screen
 fullscreen_idle: 15                       # seconds with no touches before auto full screen (0 = manual only)
 fullscreen_return: 120                    # wait after you leave full screen by hand
+lyrics: true                              # Lyrics button on Now Playing (time-synced, from LRCLIB)
+lyrics_entity: input_boolean.music_lyrics # optional: one switch for lyrics on every screen
+save_playlist: true                       # Save button in the Up next tray
 before_play_scripts:                      # run a script (and wait for it) before music starts on a speaker
   media_player.receiver_airplay: script.receiver_to_network
 ```
@@ -175,6 +188,8 @@ TV or wall display (no menus or buttons):
 type: custom:ma-easy-player-card
 entity: media_player.living_room
 display_only: true
+lyrics: true                              # optional: show lyrics here when the switch is on
+lyrics_entity: input_boolean.music_lyrics
 include:
   - media_player.living_room
 ```
@@ -211,6 +226,10 @@ include:
 | `fullscreen_return` | number | `120` | After you leave full screen by hand, seconds to wait before it goes back on its own. |
 | `display_only` | boolean | `false` | TV / wall view: only album art, song info and the progress bar. No menus, buttons or touch controls. |
 | `before_play_scripts` | map | none | Speaker → script to run (and wait for) before music starts on that speaker, e.g. switching a receiver's input. |
+| `lyrics` | boolean | `false` | Adds a **Lyrics** button on Now Playing that shows time-synced lyrics from LRCLIB in place of the album art. Needs internet access on the screen. Also works with `display_only` (shown whenever lyrics are switched on). |
+| `lyrics_entity` | string | none | An `input_boolean` that turns lyrics on and off for every card that uses it (tablets, phones and TV views together). The Lyrics button toggles it. Without it, each screen remembers its own choice. |
+| `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
+| `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |
 
 **Tip:** the card is designed to fill a large area. It works best in a **panel** view or a large grid area on a wall-tablet dashboard.
@@ -234,6 +253,8 @@ Instant mix asks Music Assistant for songs that are sonically similar to the one
 - **One-tap groups saved from the card live in that browser only.** Put groups you want everywhere in `presets`.
 - **Sync groups:** speakers that belong to a Music Assistant sync group are hidden individually and shown as the group. The card reads a group's speakers through Music Assistant Queue Actions (`mass_queue`). Without it, the card remembers a group's speakers in each browser, so after you change a group's speakers in Music Assistant, close and reopen the app (or clear that site's data) if the group shows an extra speaker.
 - Grouping only works between speakers Music Assistant itself can sync.
+- **Lyrics** depend on LRCLIB having the song. Live versions, remasters and less-known tracks sometimes have only plain lyrics, or none. Timing follows the position your speaker reports, so it can drift a little on some speakers and groups (see `lyrics_offset`).
+- **Saved playlists** live in Music Assistant only. They aren't copied to Spotify, YouTube Music or other providers, and the card can't delete them (remove extras in the Music Assistant app).
 
 ---
 
