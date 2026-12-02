@@ -1367,4 +1367,72 @@ img.broken{display:none}
 :host(.fs) .ctrls{flex-wrap:nowrap}
 @media (min-width:701px) and (max-width:1400px){:host(.fs) .ctrls{gap:10px}:host(.fs) .sq.sm{width:48px;height:48px;border-radius:16px}:host(.fs) .sq.sm svg{width:21px;height:21px}:host(.fs) .sq.md{width:60px;height:60px;border-radius:20px}:host(.fs) .sq.md svg{width:27px;height:27px}:host(.fs) .bigplay{width:86px;height:86px}:host(.fs) .bigplay svg{width:38px;height:38px}:host(.fs) .stopbtn svg{width:18px;height:18px}}
 @media (max-width:700px){.ll{font-size:19px}.lyrin{gap:12px}.lyrbox{padding:0 16px}}
-.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20p
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;padding:12px 20px;border-radius:999px;background:rgba(10,12,22,.92);border:1px solid rgba(74,222,128,.45);color:#fff;font:600 14px Outfit,system-ui,sans-serif;transition:all .25s;z-index:9}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.bad{border-color:rgba(248,113,113,.6)}
+@media (max-width:1400px){.nav{min-height:64px;gap:4px}.rail{gap:8px;padding:12px 10px;width:112px}.np{gap:28px;padding:24px 26px}.art{max-width:48%}.title{font-size:36px}.artist{font-size:19px}.ctrls{gap:12px}.sq.sm{width:52px;height:52px;border-radius:18px}.sq.sm svg{width:22px;height:22px}.sq.md{width:68px;height:68px;border-radius:22px}.sq.md svg{width:30px;height:30px}.sq.txt{font-size:24px}.stopbtn svg{width:20px;height:20px}.bigplay{width:96px;height:96px}.bigplay svg{width:42px;height:42px}.info{gap:16px}.npbtns{top:14px;right:14px}}
+/* Keep album art square: as big as the panel's height allows, up to --artmax of its width (no stretching or cropping). */
+@media (min-width:901px){@supports (width:1cqw){
+.np{container-type:size}
+.art{align-self:center;max-width:none;height:auto;width:min(var(--artmax,56cqw),100cqh)}
+:host(.fs) .art,:host(.display) .art{--artmax:60cqw}
+}}
+@media (min-width:901px) and (max-width:1400px){.art{--artmax:48cqw}}
+@media (max-width:900px){.wrap{flex-direction:column}.rail{width:auto;flex-direction:row;overflow-x:auto}.nav{min-width:84px}.spacer{display:none}.np{padding:24px;flex-wrap:wrap}.art{align-self:auto;width:100%;max-width:100%}.titles{padding-right:0;margin-top:56px}.title{font-size:32px}.spk{grid-template-columns:1fr}}
+@media (max-width:700px){
+:host{height:auto}
+.wrap{flex-direction:column;gap:12px;min-height:0;height:auto}
+.rail{width:auto;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:6px;gap:6px;border-radius:20px}
+.rail [data-v="speakers"]{display:none}
+.rail::-webkit-scrollbar{display:none}
+.nav{width:auto;min-width:0;min-height:46px;flex:none;border-radius:14px;gap:0}
+.nav span{display:none}
+.nav svg{width:22px;height:22px}
+.spacer,.raildiv{display:none}
+.main{gap:12px}
+.vtitle{display:none}
+.top{width:100%}
+.topbtns{width:100%;flex-wrap:wrap;gap:8px}
+.topbtns .pill{flex:1 1 auto;justify-content:center;height:44px;font-size:14px;padding:0 12px}
+.topbtns .pill.green{flex-basis:100%;order:-1}
+.acts{display:flex;gap:8px;width:100%}
+.acts .pill{flex:1 1 0;justify-content:center;height:44px;font-size:14px;padding:0 12px}
+.main.isnow .top,.main.isnow .topbtns{display:contents}
+.main.isnow .acts{order:2}
+.view,.view.scroll{overflow:visible;min-height:0;padding-right:0}
+.np{flex-direction:column;flex-wrap:nowrap;min-height:0;padding:16px;gap:16px;border-radius:28px}
+.art{width:100%;max-width:100%;align-self:stretch;flex:none}
+.info{flex:none;width:100%;gap:14px;padding:0}
+.titles{margin-top:0}
+.title{font-size:26px}.artist{font-size:16px}
+.npbtns{position:static;order:5;justify-content:center;flex-wrap:wrap;width:100%}
+.npbtns .qbtn{flex:1 1 0;justify-content:center}
+.fslbl{display:inline}.npbtns .fsbtn{flex-basis:100%;order:-1}
+.ctrls{justify-content:space-between;gap:4px;flex-wrap:nowrap}
+.sq.sm{width:44px;height:44px;border-radius:14px}.sq.sm svg{width:20px;height:20px}
+.sq.md{width:56px;height:56px;border-radius:18px}.sq.md svg{width:26px;height:26px}
+.bigplay{width:76px;height:76px}.bigplay svg{width:34px;height:34px}
+.stopbtn svg{width:18px;height:18px}
+.prog-wrap,.volrow{margin-right:0!important}
+.volrow{gap:10px}.volico svg{width:24px;height:24px}
+.tray{position:fixed;left:8px;right:8px;top:auto;bottom:96px;height:68vh;width:auto;max-width:none;z-index:20;transform:translateY(120%)}
+.tray.open{transform:none}
+.grid,.grid.pl{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{padding:8px;border-radius:18px}
+.spk{grid-template-columns:1fr}
+.scard{flex-wrap:wrap}
+.sbtns{width:100%;justify-content:flex-end}
+.tracks{grid-template-columns:1fr}
+.searchbox{padding:14px;border-radius:24px}
+.sinput{height:52px}.sinput input{font-size:17px}
+.libhead .row{flex-wrap:wrap}
+.groupbox{padding:14px}
+.gsum{font-size:17px}
+.mini{position:sticky;bottom:96px;z-index:4}
+}
+`;
+
+if (!customElements.get('ma-easy-player-card')) customElements.define('ma-easy-player-card', MAEasyPlayerCard);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'ma-easy-player-card', name: 'MA Easy Player', description: 'Simple, touch-friendly Music Assistant player with library, queue tray and easy speaker grouping.', documentationURL: 'https://github.com/deejay4959/ma-easy-player-card' });
+console.info('%c MA-EASY-PLAYER %c ' + CCM_VERSION, 'background:#4ADE80;color:#06120A;font-weight:700', 'color:#4ADE80');
