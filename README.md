@@ -17,6 +17,7 @@ A simple, touch-friendly [Music Assistant](https://www.music-assistant.io/) play
 
 **Queue Save View:**
 ![Queue Save](screenshot-queue-save.png)
+
 ---
 
 ## ⚠️ Please read first: I'm not a developer
