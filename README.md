@@ -15,9 +15,6 @@ A simple, touch-friendly [Music Assistant](https://www.music-assistant.io/) play
 **Lyrics View:**
 ![Lyrics](screenshot-lyrics.png)
 
-**Queue Save View:**
-![Save the Queue](screenshot-queue-save.png)
-
 ---
 
 ## ⚠️ Please read first: I'm not a developer
