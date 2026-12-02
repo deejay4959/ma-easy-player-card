@@ -13,7 +13,7 @@ A simple, touch-friendly [Music Assistant](https://www.music-assistant.io/) play
 <img src="screenshot-phone.jpg" alt="Phone layout" width="300">
 
 **Lyrics View:**
-![Lyrics](tablet lyrics view.png)
+![Lyrics](screenshot-lyrics.png)
 ---
 
 ## ⚠️ Please read first: I'm not a developer
