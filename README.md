@@ -32,6 +32,16 @@ What that means for you:
 
 ---
 
+## What's new in 2.4.0
+
+- **Visual editor:** set the card up with Home Assistant's own form instead of YAML. Pick speakers, scripts and switches from dropdowns, flip features on and off, and use number boxes and sliders for timings. Settings are grouped into sections (Speakers, Layout and buttons, Full screen, Lyrics, Playback features, per-speaker scripts and receivers, Advanced), and fields only appear when they apply. Settings left at their defaults stay out of your YAML. Top buttons (`chips`) and one-tap groups (`presets`) are kept exactly as they are and edited with **Show code editor**. Your existing YAML keeps working.
+- **Easier to add:** picking the card from the card picker now starts it on your first available Music Assistant speaker.
+- **Better editor preview:** in the card editor, the preview shrinks the whole card to fit instead of squeezing its layout.
+- **Background blur** (`background_blur`): how soft the album-art background is, from `0` (sharp) to `150`. The default is `70`, the same look as before.
+- **Hide "Playing on …"** (`show_playing_on: false`): removes the small line above the song title for a cleaner look.
+
+![Visual editor](screenshot-editor.jpg)
+
 ## What's new in 2.3.0
 
 - **Lyrics** (`lyrics: true`): a **Lyrics** button on Now Playing swaps the album art for scrolling, time-synced lyrics. The current line is highlighted and kept in the middle, upcoming lines are dimmed, and lines already sung are dimmer still. Lyrics stay up in full-screen mode. Tap a line to jump the song to that spot. Songs that only have plain (unsynced) lyrics show them as a list you can scroll. Lyrics come from [LRCLIB](https://lrclib.net), a free public lyrics database (the same one Music Assistant uses), so there's nothing to install or sign up for; the screen showing the card just needs internet access. Each screen remembers whether you left lyrics on, or point every card at one `input_boolean` with `lyrics_entity` so lyrics turn on and off everywhere at once, including TV views. With `display_only: true` plus `lyrics: true`, a TV or wall screen shows the lyrics in place of the album art whenever that switch is on. If the highlight runs a little ahead of or behind the singing on your speaker, nudge it with `lyrics_offset` (seconds).
@@ -135,12 +145,14 @@ What that means for you:
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.3.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.4.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
 
 ## Configuration
+
+The easiest way: add the card from the card picker (search for **MA Easy Player**) and use the visual editor. Everything below can also be set in YAML with **Show code editor**.
 
 Minimal:
 
@@ -184,6 +196,8 @@ fullscreen_return: 120                    # wait after you leave full screen by 
 lyrics: true                              # Lyrics button on Now Playing (time-synced, from LRCLIB)
 lyrics_entity: input_boolean.music_lyrics # optional: one switch for lyrics on every screen
 save_playlist: true                       # Save button in the Up next tray
+background_blur: 40                       # softer or sharper album-art background (0-150, default 70)
+show_playing_on: true                     # the "Playing on …" line above the song title
 before_play_scripts:                      # run a script (and wait for it) before music starts on a speaker
   media_player.receiver_airplay: script.receiver_to_network
 ```
@@ -236,6 +250,8 @@ include:
 | `lyrics_entity` | string | none | An `input_boolean` that turns lyrics on and off for every card that uses it (tablets, phones and TV views together). The Lyrics button toggles it. Without it, each screen remembers its own choice. |
 | `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
+| `background_blur` | number | `70` | How soft the album-art background behind Now Playing is, in pixels. `0` shows the art sharp (it stays dimmed so text is readable); up to `150`. |
+| `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |
 
 **Tip:** the card is designed to fill a large area. It works best in a **panel** view or a large grid area on a wall-tablet dashboard.

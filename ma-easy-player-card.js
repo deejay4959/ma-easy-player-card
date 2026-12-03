@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.3.0';
+const CCM_VERSION = '2.4.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -73,6 +73,8 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == n
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
 
 class MAEasyPlayerCard extends HTMLElement {
+  /* Visual editor in the card dialog (YAML still works through "Show code editor"). */
+  static getConfigElement() { return document.createElement('ma-easy-player-card-editor'); }
   static getStubConfig(hass) {
     const e = hass && Object.keys(hass.entities || {}).find((k) => hass.entities[k].platform === 'music_assistant' && k.startsWith('media_player.'));
     return { entity: e || '' };
@@ -85,6 +87,8 @@ class MAEasyPlayerCard extends HTMLElement {
     else { this.style.removeProperty('--maep-minh'); this.style.removeProperty('--maep-npminh'); }
     /* compact: smaller transport buttons on one row, for small tablets. */
     this.classList.toggle('compact', !!this._config.compact);
+    /* background_blur: how soft the album-art background is, in px (default 70; 0 = sharp). */
+    if (this._config.background_blur != null) this.style.setProperty('--maep-blur', Math.max(0, Number(this._config.background_blur) || 0) + 'px'); else this.style.removeProperty('--maep-blur');
     /* display_only: a TV / wall view with just art, song info and progress (no menus or buttons). */
     this.classList.toggle('display', !!this._config.display_only);
     if (this._config.display_only) { this._view = 'now'; this._queueOpen = false; }
@@ -101,9 +105,27 @@ class MAEasyPlayerCard extends HTMLElement {
     this._hass = hass;
     if (!this._built) { this._build(); this._init(); }
     this._onHass();
+    if (this._preview && !this._pvHost) this._pvFit();
+  }
+
+  /* HA sets preview = true in the card editor. There the card shrinks to fit the narrow
+   * preview pane (like a thumbnail of the dashboard) instead of squeezing its layout. */
+  set preview(v) { this._preview = !!v; this._pvFit(); }
+  get preview() { return !!this._preview; }
+  _pvFit() {
+    if (!this._preview) { if (this._pvZ) { this.style.zoom = ''; this._pvZ = 0; } return; }
+    const host = this.parentElement || (this.getRootNode() && this.getRootNode().host);
+    if (window.ResizeObserver && host && this._pvHost !== host) {
+      if (this._pvRo) this._pvRo.disconnect();
+      this._pvHost = host; this._pvRo = new ResizeObserver(() => this._pvFit()); this._pvRo.observe(host);
+    }
+    const w = host ? host.clientWidth : 0, design = Math.min(window.innerWidth, 1280);
+    const z = w && window.innerWidth > 900 && w < design ? Math.max(0.35, Math.round((w / design) * 100) / 100) : 1;
+    if (z !== (this._pvZ || 1)) { this._pvZ = z; this.style.zoom = z === 1 ? '' : String(z); }
   }
 
   connectedCallback() {
+    if (this._preview) this._pvFit();
     this._lastTouch = Date.now();
     if (!this._tick) this._tick = setInterval(() => { this._tickProgress(); this._checkIdle(); }, 1000);
     if (!this._lyrTick) this._lyrTick = setInterval(() => this._tickLyrics(), 250);
@@ -136,6 +158,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (Date.now() - (this._lastTouch || 0) >= wait * 1000) this._setFs(true);
   }
   disconnectedCallback() {
+    if (this._pvRo) { this._pvRo.disconnect(); this._pvRo = null; this._pvHost = null; }
     clearInterval(this._tick); this._tick = null;
     clearInterval(this._lyrTick); this._lyrTick = null;
   }
@@ -519,7 +542,7 @@ class MAEasyPlayerCard extends HTMLElement {
       ${this._lyrShown(active) ? `<div class="art lyr">${this._htmlLyrics(m)}</div>` : `<div class="art" style="background:${gradFor((m && m.title) || 'x')}">${pic ? `<img src="${esc(pic)}" alt="Album art">` : I.note}</div>`}
       <div class="info">
         <div class="titles">
-          <span class="kicker">${esc(kicker)}</span>
+          ${this._config.show_playing_on === false ? '' : `<span class="kicker">${esc(kicker)}</span>`}
           <h2 class="title">${esc(active ? m.title : 'Pick some music')}</h2>
           <span class="artist">${esc(active ? [m.artist, m.album].filter(Boolean).join(' · ') : 'Start a playlist, artist, album or station from the menu.')}</span>
         </div>
@@ -1206,7 +1229,7 @@ h3.sec{margin-top:10px}
 /* now playing */
 .np{position:relative;overflow:hidden;flex:1;min-height:var(--maep-npminh,560px);border-radius:34px;border:1px solid rgba(255,255,255,.14);background:#0A0C16;display:flex;flex-wrap:wrap;align-items:stretch;flex-wrap:nowrap;gap:44px;padding:32px 36px}
 .wash{position:absolute;inset:-30%;opacity:.55;filter:blur(60px);pointer-events:none;transition:background 1s}
-.wash.artbg{inset:-25%;opacity:1;filter:blur(70px) saturate(1.5) brightness(.5)}
+.wash.artbg{inset:-25%;opacity:1;filter:blur(var(--maep-blur,70px)) saturate(1.5) brightness(.5)}
 .art{position:relative;flex:none;align-self:stretch;aspect-ratio:1;max-width:56%;border-radius:30px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center}
 .art>svg{width:96px;height:96px}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -1431,6 +1454,212 @@ img.broken{display:none}
 .mini{position:sticky;bottom:96px;z-index:4}
 }
 `;
+
+/* ---------- Visual editor ----------
+ * Shown in the card dialog in place of YAML. Uses Home Assistant's own ha-form,
+ * so speakers, scripts and switches are picked from dropdowns.
+ * Options left at their defaults are removed from the YAML to keep it short.
+ * Top buttons (chips) and saved one-tap groups (presets) are kept as they are and edited in YAML.
+ */
+const MAEP_ED_DEFAULTS = {
+  show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
+  fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70,
+  instant_mix: true, mix_size: 50, mix_provider: 'plex',
+  discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
+};
+const MAEP_ED_LABELS = {
+  entity: 'Default speaker',
+  include: 'Only show these speakers',
+  exclude: 'Hide these speakers',
+  pinned: 'Pin to the top of the speaker list',
+  no_group: 'Never group these speakers',
+  compact: 'Compact layout (small tablets)',
+  min_height: 'Minimum card height',
+  background_blur: 'Background art blur',
+  display_only: 'Display only (TV / wall screen, no buttons)',
+  home_path: 'Home button goes to (dashboard path)',
+  show_stop_all: 'Show the Stop all music button',
+  show_playing_on: 'Show “Playing on …” above the song title',
+  stop_all_script: 'Stop all music script',
+  fullscreen: 'Allow full screen',
+  fullscreen_idle: 'Go full screen after no touches for',
+  fullscreen_return: 'After leaving full screen, wait before going back',
+  lyrics: 'Show the Lyrics button',
+  lyrics_entity: 'Share lyrics on/off across screens with this switch',
+  lyrics_offset: 'Lyrics timing adjustment',
+  save_playlist: 'Show Save (queue as a playlist)',
+  follow_playing: 'Switch to the speaker that starts playing',
+  volume_step: 'Volume button step',
+  instant_mix: 'Show the Instant mix button',
+  mix_provider: 'Instant Mix source',
+  mix_size: 'Instant Mix length (songs)',
+  ma_url: 'Music Assistant web address',
+  config_entry_id: 'Music Assistant config entry ID',
+  discover_rows: 'Discover page rows',
+  genre_limit: 'Genres shown on Discover',
+  genre_min_tracks: 'Hide genres with fewer songs than',
+  genre_shuffle_size: 'Genre shuffle length (songs)',
+};
+const MAEP_ED_HELP = {
+  entity: 'The speaker the card starts on.',
+  include: 'Leave empty to show every Music Assistant speaker.',
+  no_group: 'They can be played to directly but never get an Add button.',
+  min_height: 'Default is 640. Lower it for small screens.',
+  stop_all_script: 'Optional. Leave empty and Stop all music stops every playing speaker.',
+  mix_provider: 'The Music Assistant provider whose "similar tracks" builds the mix. Plex works best.',
+  background_blur: 'How soft the album-art background is. 0 shows the art sharp; the default is 70.',
+  home_path: 'Example: /fire-tablet/home. Leave empty for no Home button.',
+  fullscreen_idle: 'Only on Now Playing while music is playing. 0 turns automatic full screen off.',
+  lyrics_entity: 'An input_boolean. Leave empty and each screen remembers its own choice.',
+  lyrics_offset: 'Negative numbers show lyrics later. Use it if one screen runs ahead.',
+  ma_url: 'Leave empty to use this address on port 8095.',
+  config_entry_id: 'Leave empty to find it automatically.',
+};
+
+class MAEasyPlayerCardEditor extends HTMLElement {
+  setConfig(config) { this._config = Object.assign({}, config || {}); this._render(); }
+  set hass(hass) { this._hass = hass; if (this._form) this._form.hass = hass; else this._render(); }
+
+  connectedCallback() {
+    /* Make sure HA has loaded its pickers (ha-form, entity picker) before the form draws. */
+    if (!customElements.get('ha-form') || !customElements.get('ha-entity-picker')) {
+      try {
+        if (window.loadCardHelpers) window.loadCardHelpers().then((h) => h.createCardElement({ type: 'entities', entities: [] }))
+          .then((c) => c && c.constructor.getConfigElement && c.constructor.getConfigElement()).then(() => this._render()).catch(() => {});
+      } catch (e) { /* ignore */ }
+    }
+    this._render();
+  }
+
+  _speakers() {
+    const H = this._hass, c = this._config || {};
+    if (!H) return [];
+    const inc = [].concat(c.include || []), ex = new Set([].concat(c.exclude || []));
+    let list = inc.length ? inc : Object.keys(H.states).filter((e) => e.startsWith('media_player.') && H.states[e].attributes.mass_player_type && !ex.has(e));
+    /* Keep speakers that already have a setting, even if they're not in the list. */
+    ['before_play_scripts', 'volume_entities', 'mute_scripts'].forEach((k) => Object.keys(c[k] || {}).forEach((e) => { if (!list.includes(e)) list = list.concat(e); }));
+    const nm = (e) => (H.states[e] && H.states[e].attributes.friendly_name) || e;
+    return list.slice().sort((a, b) => nm(a).localeCompare(nm(b))).map((e) => ({ e, n: nm(e) }));
+  }
+
+  _schema() {
+    const c = Object.assign({}, MAEP_ED_DEFAULTS, this._config);
+    const mp = { entity: { domain: 'media_player' } }, mpMany = { entity: { domain: 'media_player', multiple: true } };
+    const num = (min, max, step, unit) => ({ number: Object.assign({ min, max, step, mode: 'box' }, unit ? { unit_of_measurement: unit } : {}) });
+    const sp = this._speakers();
+    const perSpeaker = (name, title, sel) => ({ type: 'expandable', name, title, icon: 'mdi:speaker',
+      schema: sp.length ? sp.map((s) => ({ name: s.e, label: s.n, selector: sel })) : [] });
+    const out = [
+      { type: 'expandable', name: 'maep_speakers', flatten: true, expanded: true, title: 'Speakers', icon: 'mdi:speaker-multiple', schema: [
+        { name: 'entity', selector: mp },
+        { name: 'include', selector: mpMany },
+        { name: 'exclude', selector: mpMany },
+        { name: 'pinned', selector: mpMany },
+        { name: 'no_group', selector: mpMany },
+      ] },
+      { type: 'expandable', name: 'maep_layout', flatten: true, title: 'Layout and buttons', icon: 'mdi:view-dashboard-outline', schema: [
+        { name: 'compact', selector: { boolean: {} } },
+        { name: 'display_only', selector: { boolean: {} } },
+        { name: 'min_height', selector: num(200, 2000, 10, 'px') },
+        { name: 'background_blur', selector: { number: { min: 0, max: 150, step: 5, mode: 'slider', unit_of_measurement: 'px' } } },
+        { name: 'show_playing_on', selector: { boolean: {} } },
+        { name: 'show_stop_all', selector: { boolean: {} } },
+        ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
+        { name: 'home_path', selector: { text: {} } },
+      ] },
+      { type: 'expandable', name: 'maep_fs', flatten: true, title: 'Full screen', icon: 'mdi:fullscreen', schema: [
+        { name: 'fullscreen', selector: { boolean: {} } },
+        ...(c.fullscreen ? [
+          { name: 'fullscreen_idle', selector: num(0, 3600, 1, 's') },
+          { name: 'fullscreen_return', selector: num(0, 3600, 1, 's') },
+        ] : []),
+      ] },
+      { type: 'expandable', name: 'maep_lyrics', flatten: true, title: 'Lyrics', icon: 'mdi:microphone-variant', schema: [
+        { name: 'lyrics', selector: { boolean: {} } },
+        ...(c.lyrics ? [
+          { name: 'lyrics_entity', selector: { entity: { domain: 'input_boolean' } } },
+          { name: 'lyrics_offset', selector: num(-10, 10, 0.5, 's') },
+        ] : []),
+      ] },
+      { type: 'expandable', name: 'maep_features', flatten: true, title: 'Playback features', icon: 'mdi:playlist-music', schema: [
+        { name: 'save_playlist', selector: { boolean: {} } },
+        { name: 'follow_playing', selector: { boolean: {} } },
+        { name: 'volume_step', selector: num(1, 25, 1, '%') },
+        { name: 'instant_mix', selector: { boolean: {} } },
+        ...(c.instant_mix !== false ? [
+          { name: 'mix_provider', selector: { text: {} } },
+          { name: 'mix_size', selector: num(10, 200, 5) },
+        ] : []),
+      ] },
+      perSpeaker('before_play_scripts', 'Wake speakers before playing (script per speaker)', { entity: { domain: 'script' } }),
+      perSpeaker('volume_entities', 'Volume control (receiver per speaker)', mp),
+      perSpeaker('mute_scripts', 'Mute button (script per speaker)', { entity: { domain: 'script' } }),
+      { type: 'expandable', name: 'maep_adv', flatten: true, title: 'Advanced', icon: 'mdi:cog-outline', schema: [
+        { name: 'ma_url', selector: { text: {} } },
+        { name: 'config_entry_id', selector: { text: {} } },
+        { name: 'discover_rows', selector: num(1, 50, 1) },
+        { name: 'genre_limit', selector: num(1, 100, 1) },
+        { name: 'genre_min_tracks', selector: num(0, 500, 1) },
+        { name: 'genre_shuffle_size', selector: num(10, 500, 10) },
+      ] },
+    ];
+    return out;
+  }
+
+  _render() {
+    if (!this._config) return;
+    if (!this._root) {
+      this._root = this.attachShadow({ mode: 'open' });
+      this._root.innerHTML = `<style>
+          .note { margin: 4px 0 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45;
+            background: var(--secondary-background-color); color: var(--secondary-text-color); }
+          .note b { color: var(--primary-text-color); font-weight: 500; }
+          .fallback { padding: 12px; color: var(--secondary-text-color); }
+        </style><div id="f"></div><div class="note" id="n"></div>`;
+    }
+    const host = this._root.getElementById('f');
+    if (!customElements.get('ha-form')) { host.innerHTML = '<div class="fallback">Loading editor… If this stays, use “Show code editor”.</div>'; this._form = null; return; }
+    if (!this._form) {
+      host.innerHTML = '';
+      this._form = document.createElement('ha-form');
+      this._form.computeLabel = (s) => MAEP_ED_LABELS[s.name] || s.label || s.name;
+      this._form.computeHelper = (s) => MAEP_ED_HELP[s.name] || '';
+      this._form.addEventListener('value-changed', (ev) => { ev.stopPropagation(); this._changed(ev.detail.value); });
+      host.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = Object.assign({}, MAEP_ED_DEFAULTS, this._config);
+    this._form.schema = this._schema();
+    const extras = [];
+    if ((this._config.chips || []).length) extras.push(`${this._config.chips.length} top button${this._config.chips.length > 1 ? 's' : ''} (chips)`);
+    if ((this._config.presets || []).length) extras.push(`${this._config.presets.length} one-tap group${this._config.presets.length > 1 ? 's' : ''} (presets)`);
+    this._root.getElementById('n').innerHTML = extras.length
+      ? `<b>Kept as they are:</b> ${extras.join(' and ')}. Edit those with “Show code editor”.`
+      : 'Top buttons (<b>chips</b>) and saved one-tap groups (<b>presets</b>) can be added with “Show code editor”. One-tap groups can also be saved from the card itself.';
+  }
+
+  _changed(v) {
+    const out = {}, MAPS = ['before_play_scripts', 'volume_entities', 'mute_scripts'];
+    /* Keep the original key order, then add new keys. Drop anything left at its default. */
+    [...new Set(Object.keys(this._config).concat(Object.keys(v)))].forEach((k) => {
+      let val = k in v ? v[k] : this._config[k];
+      if (MAPS.includes(k) && val && typeof val === 'object') {
+        const m = {}; Object.keys(val).forEach((e) => { if (val[e]) m[e] = val[e]; }); val = Object.keys(m).length ? m : undefined;
+      }
+      const def = k in MAEP_ED_DEFAULTS ? MAEP_ED_DEFAULTS[k] : (typeof val === 'boolean' ? false : undefined);
+      if (val === undefined || val === null || val === '' || val === def || (Array.isArray(val) && !val.length)) return;
+      out[k] = val;
+    });
+    out.type = this._config.type || out.type;
+    const changed = JSON.stringify(out) !== JSON.stringify(this._config);
+    this._config = out;
+    if (changed) {
+      this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: out }, bubbles: true, composed: true }));
+      this._render();
+    }
+  }
+}
+if (!customElements.get('ma-easy-player-card-editor')) customElements.define('ma-easy-player-card-editor', MAEasyPlayerCardEditor);
 
 if (!customElements.get('ma-easy-player-card')) customElements.define('ma-easy-player-card', MAEasyPlayerCard);
 window.customCards = window.customCards || [];
