@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.4.0';
+const CCM_VERSION = '2.5.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -371,15 +371,29 @@ class MAEasyPlayerCard extends HTMLElement {
   /* Extra volume sliders: a chip with volume_entity adds one (e.g. "Main floor") while the chip is on and visible. */
   /* volume_entities: { player: entity } sends a player's main volume to another device (e.g. a TV streamer whose volume is fixed, to the receiver). */
   _volEnt(p) { return ((this._config.volume_entities || {})[p]) || p; }
+  /* A volume entity can also be an input_number (e.g. one that an automation turns into IR volume presses). Levels are 0..1. */
+  _volLevel(e, fb) {
+    const v = this._st(e) || fb; if (!v) return 0;
+    if (String(v.entity_id || e).startsWith('input_number.')) { const a = v.attributes, lo = +a.min || 0, hi = +a.max || 100; return Math.min(1, Math.max(0, ((+v.state || 0) - lo) / ((hi - lo) || 1))); }
+    return v.attributes.volume_level || 0;
+  }
+  _volSet(e, nv) {
+    nv = Math.min(1, Math.max(0, nv));
+    if (e.startsWith('input_number.')) { const a = (this._st(e) || { attributes: {} }).attributes, lo = +a.min || 0, hi = +a.max || 100, st = +a.step || 1; return this._svc('input_number', 'set_value', { value: Math.round((lo + nv * (hi - lo)) / st) * st }, { entity_id: e }); }
+    return this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, { entity_id: e });
+  }
   /* Some players (e.g. Music Assistant sync groups) never report is_volume_muted, so remember what we set for those. */
   _muted() {
+    /* mute_states: { player: input_boolean } shows mute from a helper (e.g. a soundbar muted by IR). */
+    const msE = (this._config.mute_states || {})[this._player], ms = msE && this._st(msE);
+    if (ms) return ms.state === 'on';
     const e = this._volEnt(this._player), v = this._st(e);
     if (v && typeof v.attributes.is_volume_muted === 'boolean') return v.attributes.is_volume_muted;
     return !!(this._muteLocal || {})[e];
   }
   _extraVols() {
     return (this._config.chips || []).filter((c) => c.volume_entity && this._chipVis(c) && this._chipOn(c) && this._st(c.volume_entity))
-      .map((c) => ({ entity: c.volume_entity, label: c.volume_label || c.name || 'Zone', vol: Math.round((this._st(c.volume_entity).attributes.volume_level || 0) * 100) }));
+      .map((c) => ({ entity: c.volume_entity, label: c.volume_label || c.name || 'Zone', vol: Math.round(this._volLevel(c.volume_entity) * 100) }));
   }
   _chipOn(c) { const s = this._st(c.entity); return !!s && (c.active_states || ['on']).includes(s.state); }
   /* A chip with show_for only appears when the selected speaker (or a speaker grouped with it) is in that list. */
@@ -535,7 +549,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const m = this._nowMeta(s), active = !!m;
     const kicker = active ? (m.grace ? 'Loading next song on ' : playing ? 'Playing on ' : 'Paused on ') + this._groupLabel() : 'Nothing playing on ' + this._groupLabel();
     const rep = a.repeat || 'off';
-    const vs = this._st(this._volEnt(this._player)), vol = Math.round(((vs || s).attributes.volume_level || 0) * 100);
+    const vol = Math.round(this._volLevel(this._volEnt(this._player), s) * 100);
     const pic = active ? m.pic : null;
     return `<section class="np">
       <div class="wash"></div>
@@ -800,7 +814,7 @@ class MAEasyPlayerCard extends HTMLElement {
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
-    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + (((this._st(this._volEnt(this._player)) || {}).attributes || {}).volume_level) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn();
+    const sig = (s ? [s.state, a.media_title, a.media_artist, a.entity_picture, a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._lyrOn();
     const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '')).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
@@ -1084,10 +1098,10 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'shuffle': if (P) this._do(this._svc('media_player', 'shuffle_set', { shuffle: !this._st(P).attributes.shuffle }, tgt)); break;
       case 'repeat': if (P) { const r = this._st(P).attributes.repeat || 'off'; this._do(this._svc('media_player', 'repeat_set', { repeat: r === 'off' ? 'all' : r === 'all' ? 'one' : 'off' }, tgt)); } break;
       case 'vol': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
-        if (b.dataset.ve) { const ve = b.dataset.ve, v = (this._st(ve) || { attributes: {} }).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, { entity_id: ve })); break; }
+        if (b.dataset.ve) { const ve = b.dataset.ve, v = this._volLevel(ve); this._do(this._volSet(ve, v + (+b.dataset.d) * (this._config.volume_step / 100))); break; }
         if (P) { const v = this._st(P).attributes.volume_level || 0; const nv = Math.min(1, Math.max(0, v + (+b.dataset.d) * (this._config.volume_step / 100))); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'volset': if (!b.dataset.ve && P && this._volEnt(P) !== P) b.dataset.ve = this._volEnt(P);
-        if (b.dataset.ve) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, { entity_id: b.dataset.ve })); break; }
+        if (b.dataset.ve) { const r = b.getBoundingClientRect(); this._do(this._volSet(b.dataset.ve, (e.clientX - r.left) / r.width)); break; }
         if (P) { const r = b.getBoundingClientRect(); const nv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); this._do(this._svc('media_player', 'volume_set', { volume_level: Math.round(nv * 100) / 100 }, tgt)); } break;
       case 'seek': if (P) { const d = this._st(P).attributes.media_duration; if (d) { const r = b.getBoundingClientRect(); this._do(this._svc('media_player', 'media_seek', { seek_position: Math.round(d * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))) }, tgt)); } } break;
       case 'stopall': { this._lastMeta = null;
@@ -1111,7 +1125,7 @@ class MAEasyPlayerCard extends HTMLElement {
       case 'mute': if (P) {
         /* mute_scripts: { player: script } runs a script instead (e.g. mute a receiver and a second zone together). */
         const ms = (this._config.mute_scripts || {})[P];
-        if (ms) this._do(this._svc('script', 'turn_on', {}, { entity_id: ms }));
+        if (ms) { this._do(this._svc('script', 'turn_on', {}, { entity_id: ms })); this._sig = null; }
         else {
           const ve = this._volEnt(P), want = !this._muted();
           this._muteLocal = this._muteLocal || {}; this._muteLocal[ve] = want;
@@ -1537,7 +1551,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
     const inc = [].concat(c.include || []), ex = new Set([].concat(c.exclude || []));
     let list = inc.length ? inc : Object.keys(H.states).filter((e) => e.startsWith('media_player.') && H.states[e].attributes.mass_player_type && !ex.has(e));
     /* Keep speakers that already have a setting, even if they're not in the list. */
-    ['before_play_scripts', 'volume_entities', 'mute_scripts'].forEach((k) => Object.keys(c[k] || {}).forEach((e) => { if (!list.includes(e)) list = list.concat(e); }));
+    ['before_play_scripts', 'volume_entities', 'mute_scripts', 'mute_states'].forEach((k) => Object.keys(c[k] || {}).forEach((e) => { if (!list.includes(e)) list = list.concat(e); }));
     const nm = (e) => (H.states[e] && H.states[e].attributes.friendly_name) || e;
     return list.slice().sort((a, b) => nm(a).localeCompare(nm(b))).map((e) => ({ e, n: nm(e) }));
   }
@@ -1592,8 +1606,9 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         ] : []),
       ] },
       perSpeaker('before_play_scripts', 'Wake speakers before playing (script per speaker)', { entity: { domain: 'script' } }),
-      perSpeaker('volume_entities', 'Volume control (receiver per speaker)', mp),
+      perSpeaker('volume_entities', 'Volume control (receiver or number helper per speaker)', { entity: { domain: ['media_player', 'input_number'] } }),
       perSpeaker('mute_scripts', 'Mute button (script per speaker)', { entity: { domain: 'script' } }),
+      perSpeaker('mute_states', 'Mute icon (on/off helper per speaker)', { entity: { domain: 'input_boolean' } }),
       { type: 'expandable', name: 'maep_adv', flatten: true, title: 'Advanced', icon: 'mdi:cog-outline', schema: [
         { name: 'ma_url', selector: { text: {} } },
         { name: 'config_entry_id', selector: { text: {} } },
@@ -1639,7 +1654,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
   }
 
   _changed(v) {
-    const out = {}, MAPS = ['before_play_scripts', 'volume_entities', 'mute_scripts'];
+    const out = {}, MAPS = ['before_play_scripts', 'volume_entities', 'mute_scripts', 'mute_states'];
     /* Keep the original key order, then add new keys. Drop anything left at its default. */
     [...new Set(Object.keys(this._config).concat(Object.keys(v)))].forEach((k) => {
       let val = k in v ? v[k] : this._config[k];

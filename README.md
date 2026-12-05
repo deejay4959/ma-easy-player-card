@@ -32,6 +32,12 @@ What that means for you:
 
 ---
 
+## What's new in 2.5.0
+
+- **Volume for IR soundbars and other devices that can't report their level:** a speaker's volume (`volume_entities`) can now point to a number helper (`input_number`) instead of a media player. The volume slider and its − / + buttons show and set that number, using the helper's min to max as 0–100%. An automation then turns each change into volume up or down presses, for example through an IR blaster.
+- **Mute icon from a helper** (`mute_states`): map a speaker to an `input_boolean` and the mute icon follows it. Pair it with a `mute_scripts` script that presses mute and toggles the helper, so the icon is right even when the device itself can't say whether it's muted.
+- Both options are in the visual editor under the per-speaker sections.
+
 ## What's new in 2.4.0
 
 - **Visual editor:** set the card up with Home Assistant's own form instead of YAML. Pick speakers, scripts and switches from dropdowns, flip features on and off, and use number boxes and sliders for timings. Settings are grouped into sections (Speakers, Layout and buttons, Full screen, Lyrics, Playback features, per-speaker scripts and receivers, Advanced), and fields only appear when they apply. Settings left at their defaults stay out of your YAML. Top buttons (`chips`) and one-tap groups (`presets`) are kept exactly as they are and edited with **Show code editor**. Your existing YAML keeps working.
@@ -73,6 +79,7 @@ What that means for you:
 - **Discover page:** browse your library by genre (tap a genre for its albums, or its shuffle icon to play a random mix of that genre), plus Music Assistant's own suggestion rows such as recently added and favorites.
 - **Mute button:** tap the speaker icon beside the volume slider to mute or unmute. It shows a speaker with a line through it while muted, and works even with speakers that don't report their mute state.
 - **Volume through another device:** send a speaker's volume to a receiver when the streamer's own volume is fixed (`volume_entities`).
+- **IR soundbars and other volume you can't read back:** point a speaker's volume at a number helper and its mute icon at an on/off helper, then let an automation turn changes into IR button presses (`volume_entities` with an `input_number`, `mute_states`).
 - **Keep a speaker out of groups** (`no_group`), and the grey "Can't group" label is hidden for those speakers.
 - **Hide Stop all music** on a dashboard (`show_stop_all: false`), handy for a simple dashboard for a family member.
 - **Small-tablet options:** `compact` (smaller buttons on one row) and `min_height`.
@@ -145,7 +152,7 @@ What that means for you:
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.4.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.5.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -224,8 +231,9 @@ include:
 | `presets` | list | `[]` | One-tap groups (`name`, `leader`, `members`). |
 | `exclude` | list | `[]` | Speakers hidden from the Speakers screen. |
 | `include` | list | none | If set, **only** these speakers appear on the Speakers screen. |
-| `volume_entities` | map | none | Send a speaker's main volume slider to a different device, e.g. `media_player.living_room_tv: media_player.receiver` when the TV streamer's own volume is fixed and the receiver does the volume. |
+| `volume_entities` | map | none | Send a speaker's main volume slider to a different device, e.g. `media_player.living_room_tv: media_player.receiver` when the TV streamer's own volume is fixed and the receiver does the volume. The target can also be an `input_number` (its min to max is the slider's 0–100%), for a device you can only step by IR: an automation watches the number and presses volume up or down by the change. |
 | `mute_scripts` | map | none | Tapping the speaker icon next to the volume slider mutes/unmutes the speaker (or its `volume_entities` device). To do more, map a speaker to a script, e.g. one that mutes a receiver and another speaker together. |
+| `mute_states` | map | none | Show a speaker's mute icon from an `input_boolean`, e.g. for a soundbar muted by IR, where nothing reports whether it's muted. Pair it with a `mute_scripts` script that presses mute and toggles the helper. |
 | `no_group` | list | `[]` | Speakers that can be selected or receive music with **Move music here**, but are never offered for grouping (handy for a speaker that drops out of groups). |
 | `chips` | list | `[]` | Toggle buttons beside Stop all music. Each has `name`, `icon`, `entity` (whose state lights the button), and optionally `script` (run instead of toggling `entity`), `active_states` (states that count as on, default `[on]`), `show_for` (speakers that must be selected for the button to appear), and `volume_entity` / `volume_label` (adds a second volume slider while the button is on). |
 | `home_path` | string | none | Adds a Home button that goes to this dashboard path. |
