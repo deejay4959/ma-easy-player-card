@@ -916,7 +916,8 @@ class MAEasyPlayerCard extends HTMLElement {
     el.innerHTML = S.busy ? '<div class="loading">Searching…</div>' : S.results ? this._htmlResults(S.results) : '<p class="muted">Results show as big tiles. One tap plays on the current speaker; songs also have a + to add them to the queue.</p>';
   }
 
-  /* Instant mix: sonically similar songs from your own library (mix_provider, Plex by default), replacing everything after the current song. */
+  /* Instant mix: sonically similar songs from your own library (mix_provider, Plex by default), replacing everything after the current song.
+     If mix_provider doesn't have the song, it falls back to the service the song is playing from. */
   async _ma(command, data) {
     const r = await this._svc('mass_queue', 'send_command', { config_entry_id: this._mqEntry, command, data }, null, true);
     return r && r.response;
@@ -963,9 +964,27 @@ class MAEasyPlayerCard extends HTMLElement {
     const a = st.attributes;
     this._toast('Building an instant mix from ' + (a.media_title || 'this song') + '…');
     try {
+      /* 1) The mix_provider's copy of this song (Plex by default: best results, your own library).
+         2) If that provider doesn't have it, the service the song is playing from (Tidal, Spotify, …),
+            then any other service Music Assistant knows the song on — like MA's own "endless" mix. */
+      const tries = [], add = (prov, item) => { if (prov && item && !tries.some((t) => t.prov === prov && t.item === item)) tries.push({ prov, item }); };
       const map = await this._libraryMapping(a.media_content_id, a.media_title, a.media_artist);
-      if (!map) { this._toast('Couldn’t find this song in your library, so no mix', true); return; }
-      const sim = (await this._ma('music/tracks/similar_tracks', { item_id: map.item, provider_instance_id_or_domain: map.prov, limit: 75 })) || [];
+      if (map) add(map.prov, map.item);
+      const um = /^([^:]+):\/\/track\/(.+)$/.exec(a.media_content_id || '');
+      if (um) {
+        if (um[1] !== 'library') add(um[1], um[2]);
+        try {
+          const t = await this._ma('music/tracks/get', { item_id: um[2], provider_instance_id_or_domain: um[1] });
+          ((t && t.provider_mappings) || []).filter((pm) => pm.available !== false).forEach((pm) => add(pm.provider_instance, pm.item_id));
+        } catch (e) { /* not known to MA */ }
+      }
+      if (!tries.length) { this._toast('Couldn’t find this song in Music Assistant, so no mix', true); return; }
+      let sim = [], from = null;
+      for (const t of tries) {
+        try { sim = (await this._ma('music/tracks/similar_tracks', { item_id: t.item, provider_instance_id_or_domain: t.prov, limit: 75 })) || []; } catch (e) { sim = []; }
+        if (sim.length) { from = t; break; }
+      }
+      const fromLib = !!(from && map && from.prov === map.prov && from.item === map.item);
       const seen = new Set([(String(a.media_title) + '|' + String(a.media_artist || '').split(/[,&]/)[0]).toLowerCase().trim()]);
       const uris = [];
       for (const t of sim) {
@@ -974,12 +993,12 @@ class MAEasyPlayerCard extends HTMLElement {
         seen.add(key); uris.push(t.uri);
         if (uris.length >= (this._config.mix_size || 50)) break;
       }
-      if (!uris.length) { this._toast('No similar songs found in your library', true); return; }
+      if (!uris.length) { this._toast('No similar songs found for this song', true); return; }
       await this._svc('music_assistant', 'play_media', { media_id: uris, media_type: 'track', enqueue: 'replace_next' }, { entity_id: P });
       /* Remember where the mix started (the seed song) so Save can include songs already played. */
       this._mixFrom = { player: P, title: a.media_title || 'Instant mix', uri: a.media_content_id };
       lsSet('maep.mix.' + P, this._mixFrom);
-      this._toast('Instant mix: ' + uris.length + ' songs from your library');
+      this._toast('Instant mix: ' + uris.length + ' songs' + (fromLib ? ' from your library' : ' from ' + from.prov.split('--')[0]));
       setTimeout(() => this._loadQueue(), 1500);
     } catch (e) { this._toast('Instant mix failed: ' + ((e && e.message) || e), true); }
   }
@@ -1426,7 +1445,7 @@ img.broken{display:none}
 @media (max-width:700px){
 :host{height:auto}
 .wrap{flex-direction:column;gap:12px;min-height:0;height:auto}
-.rail{width:auto;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:6px;gap:6px;border-radius:20px}
+.rail{width:auto;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:6px;gap:6px;border-radius:20px}
 .rail [data-v="speakers"]{display:none}
 .rail::-webkit-scrollbar{display:none}
 .nav{width:auto;min-width:0;min-height:46px;flex:none;border-radius:14px;gap:0}
@@ -1535,7 +1554,7 @@ const MAEP_ED_HELP = {
   min_height: 'Default is 640. Lower it for small screens.',
   show_discover: 'Turn off any menu button you don’t use. Now Playing always shows.',
   stop_all_script: 'Optional. Leave empty and Stop all music stops every playing speaker.',
-  mix_provider: 'The Music Assistant provider whose "similar tracks" builds the mix. Plex works best.',
+  mix_provider: 'Tried first for the mix. Plex works best. Songs it doesn’t have use the service they’re playing from (Tidal, Spotify, …).',
   background_blur: 'How soft the album-art background is. 0 shows the art sharp; the default is 70.',
   home_path: 'Example: /fire-tablet/home. Leave empty for no Home button.',
   fullscreen_idle: 'Only on Now Playing while music is playing. 0 turns automatic full screen off.',

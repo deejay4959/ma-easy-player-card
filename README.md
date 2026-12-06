@@ -35,6 +35,7 @@ What that means for you:
 ## What's new in 2.6.0
 
 - **Choose which menu buttons show:** turn off any of **Discover**, **Playlists**, **Artists**, **Albums**, **Radio** or **Search** that you don't use (`show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search`, all `true` by default). Now Playing always shows. In the visual editor they're in the new **Menu buttons** section. Thanks to the community member who suggested it!
+- **Instant mix works with streaming services** ([#1](https://github.com/deejay4959/ma-easy-player-card/issues/1)): if the playing song isn't in your `mix_provider` library (Plex by default), for example a song from Tidal or Spotify, the mix now comes from the service the song is playing from, like Music Assistant's own "endless" mix. Plex users see no change.
 
 ## What's new in 2.5.0
 
@@ -146,12 +147,15 @@ What that means for you:
 
 ## Installation
 
-### Through HACS / Marketplace (recommended)
+### Through the Marketplace (recommended)
 
-1. Open **HACS** (on Home Assistant 2026.11+: **Settings → Marketplace**).
-2. Add this repository as a custom repository, category **Dashboard / Lovelace**:
-   `https://github.com/deejay4959/ma-easy-player-card`
-3. Install **MA Easy Player**, then refresh your browser.
+1. Go to **Settings → Marketplace** and select **Add from link** (top right).
+2. Enter `https://github.com/deejay4959/ma-easy-player-card` and select **Add**. If asked for a type, choose **Dashboard**.
+3. Open **MA Easy Player**, select **Install**, then refresh your browser.
+
+On Home Assistant older than 2026.11, use **HACS** instead: add the same link as a custom repository (category **Dashboard / Lovelace**) and install it.
+
+**Trying a beta:** new versions are sometimes published as pre-releases first. To get them, go to **Settings → Devices & services → Marketplace**, open the **MA Easy Player** device, enable its **Pre-release** entity and turn the switch on.
 
 ### Manual
 
@@ -275,11 +279,12 @@ include:
 
 ## Instant mix
 
-Instant mix asks Music Assistant for songs that are sonically similar to the one playing, using a provider's **similar tracks** feature, and keeps only songs that are in **your own library** (no surprise streaming tracks). It then replaces everything after the current song with that mix.
+Instant mix asks Music Assistant for songs that are similar to the one playing, using a provider's **similar tracks** feature. It then replaces everything after the current song with that mix.
 
 - It needs `mass_queue` installed.
 - By default it uses **Plex** (Plex's sonic analysis gives great results). If your library is on another provider that supports similar tracks, set `mix_provider` to that provider's name. I've only tested Plex.
-- If the playing song isn't in that provider's library, the card tells you instead of guessing.
+- If the playing song isn't in that provider's library (for example a song from Tidal or Spotify), the mix comes from the service the song is playing from instead, the same way Music Assistant's own "endless" mix works. Those songs stream from that service.
+- If no service can find similar songs, the card tells you instead of guessing.
 
 ---
 
