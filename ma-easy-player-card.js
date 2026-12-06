@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.6.0';
+const CCM_VERSION = '2.6.1';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -606,6 +606,7 @@ class MAEasyPlayerCard extends HTMLElement {
             <span class="qtxt"><b>${esc(it.media_title)}</b><small>${esc(it.media_artist || '')}</small></span>
           </button>
           <button class="circ ghost" data-a="qdel" data-id="${esc(it.queue_item_id)}" aria-label="Remove from queue">${I.x}</button></div>`).join('')
+          : this._queueErr ? `<p class="muted">Couldn’t load the queue: ${esc(this._queueErr)}</p>`
           : '<p class="muted">Queue is empty. Pick a playlist, artist or station to start something new.</p>'}</div>`;
     const qb = this.shadowRoot.querySelector('[data-a="queue"].qbtn span');
     if (qb) qb.textContent = 'Up next' + (q.length ? ' · ' + q.length : '');
@@ -886,12 +887,34 @@ class MAEasyPlayerCard extends HTMLElement {
     const s = this._st(this._player);
     if (!s || !['playing', 'paused'].includes(s.state)) { this._queue = []; this._renderTray(); return; }
     try {
-      const r = await this._svc('mass_queue', 'get_queue_items', { entity: this._player, limit_before: 1, limit_after: 100 }, null, true);
-      const list = (r && r[this._player]) || [];
+      const get = async (ent) => {
+        const r = await this._svc('mass_queue', 'get_queue_items', { entity: ent, limit_before: 1, limit_after: 100 }, null, true);
+        if (r && Array.isArray(r[ent])) return r[ent];
+        /* Answer keyed under another name: use the one list it holds. */
+        const lists = r ? Object.values(r).filter(Array.isArray) : [];
+        if (lists.length) console.warn('MA Easy Player: queue for', ent, 'came back as', Object.keys(r));
+        return lists.length === 1 ? lists[0] : [];
+      };
+      this._queueEnt = this._player;
+      let list = await get(this._player);
+      /* The music may be running on a queue owned by another player (e.g. a group this speaker is in).
+         Music Assistant names it in active_queue: look up that player and read its queue instead. */
+      const aq = s.attributes.active_queue;
+      if (!list.length && aq) {
+        const H = this._hass.states, mine = H[this._player];
+        const owner = Object.keys(H).filter((e) => e !== this._player && e.startsWith('media_player.') && H[e].attributes.active_queue === aq && H[e].attributes.mass_player_type)
+          .sort((x, y) => (H[y].attributes.mass_player_type === 'group') - (H[x].attributes.mass_player_type === 'group'))[0];
+        if (owner && mine) { list = await get(owner); if (list.length) this._queueEnt = owner; if (list.length) console.info('MA Easy Player: showing the queue of', owner, 'for', this._player); }
+      }
       const cur = s.attributes.media_content_id;
       const idx = list.findIndex((it) => it.media_content_id === cur);
       this._queue = idx >= 0 ? list.slice(idx + 1) : list;
-    } catch (e) { this._queue = []; }
+      this._queueErr = null;
+    } catch (e) {
+      /* Show why instead of a silent "empty" tray, so problems can be reported. */
+      this._queue = []; this._queueErr = (e && (e.message || e.code)) || String(e);
+      console.warn('MA Easy Player: could not load the queue for', this._player, e);
+    }
     this._renderTray();
   }
 
@@ -1170,10 +1193,10 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'queue': this._queueOpen = !this._queueOpen; this._renderTray(); if (this._queueOpen) this._loadQueue(); break;
-      case 'clearq': if (P && this._mqEntry) this._do(this._svc('mass_queue', 'clear_queue_from_here', { entity: P }).then(() => { this._queue = []; this._renderTray(); setTimeout(() => this._loadQueue(), 800); }), 'Queue cleared'); break;
-      case 'qplay': this._do(this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: P, queue_item_id: b.dataset.id }))); break;
+      case 'clearq': if (P && this._mqEntry) this._do(this._svc('mass_queue', 'clear_queue_from_here', { entity: this._queueEnt || P }).then(() => { this._queue = []; this._renderTray(); setTimeout(() => this._loadQueue(), 800); }), 'Queue cleared'); break;
+      case 'qplay': this._do(this._prep(P).then(() => this._svc('mass_queue', 'play_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id }))); break;
       case 'qdel': this._queue = this._queue.filter((x) => x.queue_item_id !== b.dataset.id); this._renderTray();
-        this._do(this._svc('mass_queue', 'remove_queue_item', { entity: P, queue_item_id: b.dataset.id })); break;
+        this._do(this._svc('mass_queue', 'remove_queue_item', { entity: this._queueEnt || P, queue_item_id: b.dataset.id })); break;
       case 'genre': this._openGenre(b.dataset.id); break;
       case 'gplay': this._playGenre(b.dataset.id, b.dataset.n); break;
       case 'dback': if (this._disc) { this._disc.genre = null; } this._renderView(); break;

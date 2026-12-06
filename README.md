@@ -32,6 +32,11 @@ What that means for you:
 
 ---
 
+## What's new in 2.6.1
+
+- **Up next tray with more setups:** if a speaker is playing from a queue that belongs to another player (for example a group it's part of), the tray now shows that queue instead of "empty", and tapping, removing or clearing songs acts on it.
+- **Clearer errors:** if the queue can't be loaded, the tray says why instead of showing "Queue is empty", and the reason is logged in the browser console.
+
 ## What's new in 2.6.0
 
 - **Choose which menu buttons show:** turn off any of **Discover**, **Playlists**, **Artists**, **Albums**, **Radio** or **Search** that you don't use (`show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search`, all `true` by default). Now Playing always shows. In the visual editor they're in the new **Menu buttons** section. Thanks to the community member who suggested it!
@@ -160,7 +165,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.6.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.6.1` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
