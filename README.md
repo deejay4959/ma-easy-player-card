@@ -32,6 +32,10 @@ What that means for you:
 
 ---
 
+## What's new in 2.6.0
+
+- **Choose which menu buttons show:** turn off any of **Discover**, **Playlists**, **Artists**, **Albums**, **Radio** or **Search** that you don't use (`show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search`, all `true` by default). Now Playing always shows. In the visual editor they're in the new **Menu buttons** section. Thanks to the community member who suggested it!
+
 ## What's new in 2.5.0
 
 - **Volume for IR soundbars and other devices that can't report their level:** a speaker's volume (`volume_entities`) can now point to a number helper (`input_number`) instead of a media player. The volume slider and its − / + buttons show and set that number, using the helper's min to max as 0–100%. An automation then turns each change into volume up or down presses, for example through an IR blaster.
@@ -152,7 +156,7 @@ What that means for you:
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.5.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.6.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -205,6 +209,8 @@ lyrics_entity: input_boolean.music_lyrics # optional: one switch for lyrics on e
 save_playlist: true                       # Save button in the Up next tray
 background_blur: 40                       # softer or sharper album-art background (0-150, default 70)
 show_playing_on: true                     # the "Playing on …" line above the song title
+show_radio: false                         # hide menu buttons you don't use (show_discover, show_playlists,
+show_albums: false                        #   show_artists, show_albums, show_radio, show_search)
 before_play_scripts:                      # run a script (and wait for it) before music starts on a speaker
   media_player.receiver_airplay: script.receiver_to_network
 ```
@@ -260,6 +266,7 @@ include:
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
 | `background_blur` | number | `70` | How soft the album-art background behind Now Playing is, in pixels. `0` shows the art sharp (it stays dimmed so text is readable); up to `150`. |
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
+| `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |
 
 **Tip:** the card is designed to fill a large area. It works best in a **panel** view or a large grid area on a wall-tablet dashboard.

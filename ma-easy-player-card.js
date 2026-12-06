@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.5.0';
+const CCM_VERSION = '2.6.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -61,6 +61,8 @@ const NAV = [
   ['radio', 'Radio', 'radio'],
   ['search', 'Search', 'search'],
 ];
+/* Menu items that can be hidden with show_<id>: false (Now Playing always shows). */
+const MENU_OPTIONAL = ['discover', 'playlists', 'artists', 'albums', 'radio', 'search'];
 const LIB_TYPE = { playlists: 'playlist', artists: 'artist', albums: 'album', radio: 'radio' };
 const LIB_TITLE = { playlists: 'Playlists', artists: 'Artists', albums: 'Albums', radio: 'Radio stations' };
 const PAGE = 120;
@@ -80,6 +82,9 @@ class MAEasyPlayerCard extends HTMLElement {
     return { entity: e || '' };
   }
 
+  /* Is this menu item turned on? Only the optional items can be hidden. */
+  _menuOn(id) { return !MENU_OPTIONAL.includes(id) || (this._config || {})['show_' + id] !== false; }
+
   setConfig(config) {
     this._config = Object.assign({ stop_all_script: null, exclude: [], presets: [], volume_step: 5 }, config || {});
     /* min_height: lower the card's minimum height for small screens (default 640). */
@@ -95,6 +100,8 @@ class MAEasyPlayerCard extends HTMLElement {
     /* fullscreen: hide the menu rail and top buttons on Now Playing (expand button, plus auto after fullscreen_idle seconds). */
     if (!this._fsOn()) { this._fs = false; this.classList.remove('fs'); }
     this._view = this._view || 'now';
+    /* show_discover / show_playlists / show_artists / show_albums / show_radio / show_search: false hides that menu button. */
+    if (!this._menuOn(this._view)) this._view = 'now';
     if (this._built) this._renderAll();
   }
 
@@ -344,7 +351,7 @@ class MAEasyPlayerCard extends HTMLElement {
   }
 
   _renderRail() {
-    const nav = NAV.map(([id, label, ic]) => `<button class="nav ${this._view === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
+    const nav = NAV.filter(([id]) => this._menuOn(id)).map(([id, label, ic]) => `<button class="nav ${this._view === id ? 'on' : ''}" data-a="view" data-v="${id}" aria-label="${label}" title="${label}">${I[ic]}<span>${label}</span></button>`).join('');
     const home = this._config.home_path ? `<button class="nav homebtn" data-a="home" aria-label="Home">${I.home}<span>Home</span></button><div class="raildiv"></div>` : '';
     this._$('.rail').innerHTML = home + nav;
   }
@@ -1477,6 +1484,7 @@ img.broken{display:none}
  */
 const MAEP_ED_DEFAULTS = {
   show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
+  show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_search: true,
   fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70,
   instant_mix: true, mix_size: 50, mix_provider: 'plex',
   discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
@@ -1495,6 +1503,12 @@ const MAEP_ED_LABELS = {
   show_stop_all: 'Show the Stop all music button',
   show_playing_on: 'Show “Playing on …” above the song title',
   stop_all_script: 'Stop all music script',
+  show_discover: 'Discover',
+  show_playlists: 'Playlists',
+  show_artists: 'Artists',
+  show_albums: 'Albums',
+  show_radio: 'Radio',
+  show_search: 'Search',
   fullscreen: 'Allow full screen',
   fullscreen_idle: 'Go full screen after no touches for',
   fullscreen_return: 'After leaving full screen, wait before going back',
@@ -1519,6 +1533,7 @@ const MAEP_ED_HELP = {
   include: 'Leave empty to show every Music Assistant speaker.',
   no_group: 'They can be played to directly but never get an Add button.',
   min_height: 'Default is 640. Lower it for small screens.',
+  show_discover: 'Turn off any menu button you don’t use. Now Playing always shows.',
   stop_all_script: 'Optional. Leave empty and Stop all music stops every playing speaker.',
   mix_provider: 'The Music Assistant provider whose "similar tracks" builds the mix. Plex works best.',
   background_blur: 'How soft the album-art background is. 0 shows the art sharp; the default is 70.',
@@ -1580,6 +1595,9 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
         { name: 'home_path', selector: { text: {} } },
+      ] },
+      { type: 'expandable', name: 'maep_menu', flatten: true, title: 'Menu buttons', icon: 'mdi:menu', schema: [
+        ...MENU_OPTIONAL.map((id) => ({ name: 'show_' + id, selector: { boolean: {} } })),
       ] },
       { type: 'expandable', name: 'maep_fs', flatten: true, title: 'Full screen', icon: 'mdi:fullscreen', schema: [
         { name: 'fullscreen', selector: { boolean: {} } },
