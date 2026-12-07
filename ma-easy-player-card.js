@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.6.1';
+const CCM_VERSION = '2.6.2';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -911,11 +911,34 @@ class MAEasyPlayerCard extends HTMLElement {
       this._queue = idx >= 0 ? list.slice(idx + 1) : list;
       this._queueErr = null;
     } catch (e) {
-      /* Show why instead of a silent "empty" tray, so problems can be reported. */
-      this._queue = []; this._queueErr = (e && (e.message || e.code)) || String(e);
-      console.warn('MA Easy Player: could not load the queue for', this._player, e);
+      /* mass_queue can reject a whole queue over one odd field (seen with Tidal: "expected bool at 'favorite'").
+         Fall back to Music Assistant's own queue commands, which pass the data through as-is. */
+      console.warn('MA Easy Player: get_queue_items failed for', this._player, '- reading the queue from Music Assistant directly.', e);
+      try {
+        this._queue = await this._rawQueue(s.attributes.active_queue);
+        this._queueErr = null;
+      } catch (e2) {
+        /* Show why instead of a silent "empty" tray, so problems can be reported. */
+        this._queue = []; this._queueErr = (e && (e.message || e.code)) || String(e);
+        console.warn('MA Easy Player: could not load the queue for', this._player, e2);
+      }
     }
     this._renderTray();
+  }
+
+  /* Upcoming songs straight from Music Assistant (player_queues/get + player_queues/items), in the same shape as mass_queue's list. */
+  async _rawQueue(qid) {
+    if (!qid) throw new Error('no active queue for this speaker');
+    const q = await this._ma('player_queues/get', { queue_id: qid });
+    if (!q) throw new Error('queue ' + qid + ' not found');
+    const start = (q.current_index == null ? -1 : q.current_index) + 1;
+    const items = (await this._ma('player_queues/items', { queue_id: qid, limit: 50, offset: start })) || [];
+    return items.map((it) => {
+      const m = it.media_item || {};
+      const artists = (m.artists || []).map((x) => x && x.name).filter(Boolean).join(', ');
+      return { queue_item_id: it.queue_item_id, media_title: m.name || it.name || '', media_artist: artists,
+        media_image: this._imgOf(it) || this._imgOf(m), media_content_id: m.uri || '' };
+    });
   }
 
   async _runSearch() {

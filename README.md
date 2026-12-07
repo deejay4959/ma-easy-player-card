@@ -32,6 +32,10 @@ What that means for you:
 
 ---
 
+## What's new in 2.6.2
+
+- **Up next tray works with Tidal** ([#1](https://github.com/deejay4959/ma-easy-player-card/issues/1)): some Tidal songs made the Queue Actions integration (`mass_queue`) reject the whole queue ("expected bool at 'favorite'"), so the tray stayed empty. When that happens, the card now reads the upcoming songs straight from Music Assistant instead.
+
 ## What's new in 2.6.1
 
 - **Up next tray with more setups:** if a speaker is playing from a queue that belongs to another player (for example a group it's part of), the tray now shows that queue instead of "empty", and tapping, removing or clearing songs acts on it.
@@ -165,7 +169,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.6.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.6.2` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
