@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.6.2';
+const CCM_VERSION = '2.7.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -37,6 +37,7 @@ const I = {
   collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
   save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M18 13v8M14 17h8"/></svg>',
   queue: '<svg viewBox="0 0 24 24" fill="none" stroke="#8BE9FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V6"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
   lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4.5"/><path d="M12.3 11.7L4 20l1.5 1.5 8.3-8.3"/><path d="M13 6l5 5"/></svg>',
 };
 
@@ -73,6 +74,204 @@ const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.char
 const gradFor = (name) => { const h = hash(name) % 360; return `linear-gradient(135deg, hsl(${h} 70% 55%) 0%, hsl(${(h + 50) % 360} 65% 32%) 100%)`; };
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
+
+/* ---------------- This device: play music on the phone or tablet showing the card ----------------
+ * Uses Sendspin, Music Assistant's own protocol for its built-in web player. The player code lives in
+ * the companion file ma-easy-player-sendspin.js, loaded only when "This device" is turned on.
+ * The browser connects straight to Music Assistant (ma_url + /sendspin) with a Music Assistant access token,
+ * then the card asks Music Assistant to show the new player in Home Assistant so it works like any other speaker. */
+const MAEP_SRC = (() => {
+  try { throw new Error('maep'); } catch (e) {
+    const m = String(e.stack || '').match(/(https?:\/\/[^\s()'"]+?ma-easy-player-card\.js[^\s()'":]*)/);
+    return m ? m[1] : '';
+  }
+})();
+const TD_HOST = 'maep-sendspin.invalid';
+const TD_IS_MOBILE = /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const tdSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* A WebSocket stand-in for the Sendspin library: opens the real socket to Music Assistant, sends the
+ * access token first (the way Music Assistant's own web player does), then passes everything through. */
+class MaepAuthSocket {
+  constructor(td) {
+    this.binaryType = 'arraybuffer'; this.bufferedAmount = 0; this.protocol = ''; this.extensions = ''; this.url = td.wsUrl;
+    this.onopen = null; this.onmessage = null; this.onerror = null; this.onclose = null;
+    this._ready = false; this._closed = false;
+    const Orig = window.__maepOrigWS || window.WebSocket;
+    let ws;
+    try { ws = new Orig(td.wsUrl); } catch (e) { setTimeout(() => this._end({ code: 1006, reason: String(e && e.message || e) }), 0); td._authFail(1006, 'Could not reach Music Assistant'); return; }
+    this._ws = ws; ws.binaryType = 'arraybuffer';
+    const to = setTimeout(() => { if (!this._ready) { td._authFail(1006, 'Music Assistant did not answer'); try { ws.close(); } catch (e) { /* ignore */ } } }, 10000);
+    ws.onopen = () => { try { ws.send(JSON.stringify({ type: 'auth', token: td.token, client_id: td.clientId || '' })); } catch (e) { /* closes below */ } };
+    ws.onmessage = (ev) => {
+      if (!this._ready) { this._ready = true; clearTimeout(to); td._authOk(); if (this.onopen) this.onopen(new Event('open')); return; }
+      if (this.onmessage) this.onmessage(ev);
+    };
+    ws.onerror = (ev) => { if (this._ready && this.onerror) this.onerror(ev); };
+    ws.onclose = (ev) => { clearTimeout(to); if (!this._ready) td._authFail(ev.code, ev.reason); this._end(ev); };
+  }
+  _end(ev) { if (this._closed) return; this._closed = true; if (this.onclose) this.onclose(ev instanceof Event ? ev : new CloseEvent('close', { code: ev.code || 1006, reason: ev.reason || '' })); }
+  get readyState() { if (!this._ws || this._closed) return 3; if (!this._ready) return this._ws.readyState >= 2 ? 3 : 0; return this._ws.readyState; }
+  send(d) { if (this._ready && this._ws && this._ws.readyState === 1) this._ws.send(d); }
+  close(code, reason) { try { if (this._ws) this._ws.close(code, reason); } catch (e) { /* ignore */ } }
+  addEventListener() { /* the Sendspin library only uses the on* handlers */ }
+  removeEventListener() { /* see above */ }
+}
+
+/* One "This device" player per browser, shared by every MA Easy Player card on the page. */
+class MaepThisDevice {
+  constructor() {
+    this.status = 'off'; /* off | loading | connecting | connected | error | needtoken */
+    this.err = ''; this.player = null; this.clientId = ''; this.listeners = new Set(); this._card = null;
+  }
+  get wanted() { return !!lsGet('maep.td.on', false); }
+  get name() { return lsGet('maep.td.name', '') || ''; }
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  _emit() { this.listeners.forEach((f) => { try { f(); } catch (e) { /* ignore */ } }); }
+  _set(status, err) { this.status = status; this.err = err || ''; this._emit(); }
+
+  /* Find the companion file: sendspin_library if set, else next to this card file, else the matching GitHub release on jsDelivr. */
+  _libUrls(cfg) {
+    const out = [];
+    if (cfg && cfg.sendspin_library) out.push(cfg.sendspin_library);
+    if (MAEP_SRC) { try { out.push(new URL('ma-easy-player-sendspin.js?v=' + CCM_VERSION, MAEP_SRC).href); } catch (e) { /* ignore */ } }
+    out.push('https://cdn.jsdelivr.net/gh/deejay4959/ma-easy-player-card@v' + CCM_VERSION + '/ma-easy-player-sendspin.js');
+    return out;
+  }
+  loadLib(cfg) {
+    if (this._libP) return this._libP;
+    this._libP = (async () => {
+      let last;
+      for (const u of this._libUrls(cfg)) {
+        try { const m = await import(u); if (m && m.SendspinPlayer) { this._lib = m; return m; } } catch (e) { last = e; console.warn('MA Easy Player: could not load ' + u, e); }
+      }
+      this._libP = null;
+      throw new Error('Couldn’t load ma-easy-player-sendspin.js' + (last ? ' (' + (last.message || last) + ')' : ''));
+    })();
+    return this._libP;
+  }
+
+  /* Route the Sendspin library's socket (to a placeholder host) through MaepAuthSocket. Every other WebSocket is untouched. */
+  _hook() {
+    if (window.__maepOrigWS) return;
+    const Orig = window.WebSocket, td = this;
+    window.__maepOrigWS = Orig;
+    window.WebSocket = new Proxy(Orig, {
+      construct(t, args, nt) { return String(args[0] || '').includes(TD_HOST) ? new MaepAuthSocket(td) : Reflect.construct(t, args, nt); },
+    });
+  }
+
+  /* gesture: called from a tap, so audio can be unlocked right away (keep this the first thing that runs). */
+  start(card, gesture) {
+    this._card = card;
+    const cfg = card._config || {};
+    const base = String(cfg.this_device_url || card._maUrl()).replace(/\/$/, '');
+    this.token = cfg.ma_token || lsGet('maep.td.token', '');
+    if (/^https:/i.test(location.protocol) && /^http:/i.test(base)) { this._set('error', 'This dashboard is open through a secure (https) address, so the browser won’t connect to Music Assistant at ' + base + '. Open Home Assistant with its local http address at home, or set this_device_url to an https address for Music Assistant.'); return; }
+    if (!this.token) { this._set('needtoken'); return; }
+    this.wsUrl = base.replace(/^http/i, 'ws') + '/sendspin';
+    if (this.player) {
+      if (gesture) this.player.unlock().catch(() => {});
+      if (this.status === 'connected' || this.status === 'connecting') return;
+      this._connect();
+      return;
+    }
+    if (this._lib) { this._make(); if (gesture) this.player.unlock().catch(() => {}); this._connect(); return; }
+    this._set('loading');
+    this.loadLib(cfg).then(() => { if (!this.player) this._make(); this.player.unlock().catch(() => {}); this._connect(); })
+      .catch((e) => this._set('error', e.message || String(e)));
+  }
+
+  _make() {
+    const lib = this._lib;
+    try { this.clientId = lib.loadSendspinClientIdentity().clientId || ''; } catch (e) { this.clientId = ''; }
+    this._hook();
+    let el;
+    if (this._el) { this._el.remove(); this._el = null; }
+    if (TD_IS_MOBILE) {
+      /* On phones the sound goes through a normal audio element, so it keeps playing with the screen off. */
+      el = document.createElement('audio'); el.setAttribute('playsinline', ''); el.style.display = 'none';
+      document.body.appendChild(el); this._el = el;
+    }
+    const native = window.isSecureContext && 'AudioDecoder' in window;
+    this.player = new lib.SendspinPlayer({
+      baseUrl: 'http://' + TD_HOST,
+      audioElement: el,
+      clientName: this.name || (TD_IS_MOBILE ? 'My phone' : 'This browser'),
+      /* Music Assistant recognizes "Web Player" as a browser player and pairs it without extra steps. */
+      productName: 'Web Player',
+      codecs: native ? ['opus', 'flac'] : ['flac', 'pcm'],
+      requiredLeadTimeMs: 250,
+      minBufferMs: 500,
+      correctionMode: 'quality-local',
+      reconnect: {
+        baseDelayMs: 1000, maxDelayMs: 30000,
+        onReconnecting: () => { if (this.status === 'connected') this._set('connecting'); },
+        onReconnected: () => { this._set('connected'); this._afterConnect(); },
+      },
+      onStateChange: () => this._emit(),
+    });
+    if (!this.clientId) { try { this.clientId = this.player.clientId; } catch (e) { /* ignore */ } }
+  }
+
+  async _connect() {
+    this._authErr = null;
+    this._set('connecting');
+    try {
+      await this.player.connect();
+      if (this._authErr) return;
+      this.clientId = this.player.clientId || this.clientId;
+      lsSet('maep.td.on', true);
+      this._set('connected');
+      this._afterConnect();
+    } catch (e) {
+      if (!this._authErr) this._set('error', 'Couldn’t connect: ' + ((e && e.message) || e));
+    }
+  }
+  _authOk() { this._authErr = null; }
+  _authFail(code, reason) {
+    if (code === 4001) {
+      /* Wrong or revoked token: stop retrying and ask for a new one. */
+      this._authErr = reason || 'token rejected';
+      try { this.player && this.player.disconnect('user_request'); } catch (e) { /* ignore */ }
+      if (!this._card || !this._card._config.ma_token) lsSet('maep.td.token', '');
+      this._set('needtoken', 'Music Assistant didn’t accept the access token' + (reason ? ' (' + reason + ')' : '') + '.');
+    } else if (this.status !== 'connected') {
+      this._set('connecting', 'Can’t reach Music Assistant at ' + this.wsUrl.replace(/^ws/, 'http').replace(/\/sendspin$/, '') + ' — retrying…');
+    }
+  }
+
+  stop() {
+    lsSet('maep.td.on', false);
+    try { if (this.player) this.player.disconnect('user_request'); } catch (e) { /* ignore */ }
+    this._set('off');
+  }
+
+  /* Once connected: pair it (the way Music Assistant's own web player does) and make sure it's shown in Home Assistant. */
+  async _afterConnect() {
+    const c = this._card; if (!c || !c._mqEntry || !this.clientId) return;
+    const send = (command, data) => c._svc('mass_queue', 'send_command', { config_entry_id: c._mqEntry, command, data }, null, true);
+    try { const tok = this.player && this.player.pairingToken; if (tok) await send('sendspin/pair_web_player', { pairing_token: tok }); }
+    catch (e) { console.debug('MA Easy Player: pairing skipped', e); }
+    for (let i = 0; i < 8; i++) {
+      try {
+        const r = await send('config/players/get', { player_id: this.clientId });
+        const cfg = r && r.response;
+        if (cfg) {
+          const v = cfg.values && cfg.values.expose_player_to_ha;
+          if (!v || v.value !== true) await send('config/players/save', { player_id: this.clientId, values: { expose_player_to_ha: true } });
+          break;
+        }
+      } catch (e) { /* the player can take a moment to register */ }
+      await tdSleep(1500);
+    }
+    this._emit();
+  }
+}
+const maepTD = () => (window.__maepTD = window.__maepTD || new MaepThisDevice());
+/* For troubleshooting from the browser console: maepThisDevice().status, .err, .clientId */
+window.maepThisDevice = maepTD;
+window.__maepSrc = MAEP_SRC;
 
 class MAEasyPlayerCard extends HTMLElement {
   /* Visual editor in the card dialog (YAML still works through "Show code editor"). */
@@ -194,6 +393,7 @@ class MAEasyPlayerCard extends HTMLElement {
       </div>
       <div class="toast" role="status"></div>`;
     this._$ = (s) => root.querySelector(s);
+    if (this._config.this_device) maepTD().on(() => this._onTd());
     root.addEventListener('click', (e) => this._onClick(e));
     root.addEventListener('input', (e) => this._onInput(e));
     root.addEventListener('pointerdown', (e) => this._onPress(e));
@@ -213,19 +413,127 @@ class MAEasyPlayerCard extends HTMLElement {
       const mq = await this._hass.callWS({ type: 'config_entries/get', domain: 'mass_queue' });
       this._mqEntry = (mq.find((e) => e.state === 'loaded') || {}).entry_id || null;
     } catch (e) { this._mqEntry = null; }
+    await this._refreshReg();
+    await this._loadPlayers();
+    /* this_device: reconnect this phone/tablet as a speaker if it was turned on here before. */
+    if (this._config.this_device && maepTD().wanted && maepTD().status === 'off') {
+      /* If this device's own speaker was the one picked last time, pick it again once it's back. */
+      if (lsGet('maep.player', null) && lsGet('maep.player', null) === lsGet('maep.td.ent', null)) this._tdPick = true;
+      maepTD().start(this, false);
+      /* Browsers only let sound start after a tap: unlock on the first touch anywhere. */
+      const un = () => { document.removeEventListener('pointerdown', un, true); const td = maepTD(); if (td.player) td.player.unlock().catch(() => {}); };
+      document.addEventListener('pointerdown', un, true);
+    }
+    if (!this._player || !this._hass.states[this._player]) {
+      const first = this._speakers()[0];
+      this._player = first ? first.entity_id : null;
+    }
+    this._renderAll();
+  }
+
+  async _refreshReg() {
     try {
       const reg = await this._hass.callWS({ type: 'config/entity_registry/list' });
       this._pidToEnt = {}; this._entToPid = {};
       reg.filter((r) => r.platform === 'music_assistant' && r.entity_id.startsWith('media_player.')).forEach((r) => {
         this._pidToEnt[r.unique_id] = r.entity_id; this._entToPid[r.entity_id] = r.unique_id;
       });
+      this._regAt = Date.now();
     } catch (e) { /* ignore */ }
-    await this._loadPlayers();
-    if (!this._player || !this._hass.states[this._player]) {
-      const first = this._speakers()[0];
-      this._player = first ? first.entity_id : null;
+  }
+
+  /* ---------------- this device ---------------- */
+  /* The Home Assistant entity of this browser's own player, once Music Assistant has shown it there. */
+  _tdEnt() {
+    if (!this._config.this_device) return null;
+    const td = maepTD(), id = td.clientId;
+    const e = id && this._pidToEnt && this._pidToEnt[id];
+    return e && this._hass.states[e] ? e : null;
+  }
+  _onTd() {
+    if (!this.isConnected || !this._built) return;
+    const td = maepTD();
+    /* Waiting for the new player to show up in Home Assistant: look it up again every few seconds. */
+    if (td.status === 'connected' && !this._tdEnt() && !this._tdRegT && (this._tdRegN || 0) < 60) {
+      this._tdRegT = setTimeout(() => { this._tdRegN = (this._tdRegN || 0) + 1; this._refreshReg().then(() => { this._tdRegT = null; this._onTd(); }); }, 2500);
     }
-    this._renderAll();
+    if (this._tdEnt()) this._tdRegN = 0;
+    const e = this._tdEnt();
+    if (e) lsSet('maep.td.ent', e);
+    if (e && this._tdPick) { this._tdPick = false; this._manualAt = Date.now(); this._player = e; lsSet('maep.player', e); this._sig = null; this._queue = []; this._renderAll(); this._loadQueue(); return; }
+    const k = td.status + '|' + td.err + '|' + (e || '');
+    if (k !== this._tdSig) { this._tdSig = k; if (this._view === 'speakers') this._renderView(); }
+  }
+  async _tdTurnOn() {
+    const td = maepTD();
+    /* Still inside the tap: unlock sound now if the player exists, otherwise start fetching it. */
+    if (td.player) td.player.unlock().catch(() => {}); else td.loadLib(this._config).catch(() => {});
+    if (!this._config.ma_token && (!lsGet('maep.td.token', '') || td.status === 'needtoken')) {
+      const tok = await this._askName('Music Assistant access token', '', (td.err ? td.err + ' ' : '') + 'In Music Assistant, open your profile → Long-lived access tokens → Create, then paste the token here. It’s kept on this device only.');
+      if (!tok) { if (td.status === 'needtoken') td._set('off'); return; }
+      lsSet('maep.td.token', tok.trim());
+    }
+    if (!td.name) {
+      const def = TD_IS_MOBILE ? 'My phone' : 'This browser';
+      const nm = await this._askName('Speaker name', def, 'How this ' + (TD_IS_MOBILE ? 'phone' : 'browser') + ' shows in Music Assistant and Home Assistant.');
+      lsSet('maep.td.name', (nm || def).trim());
+    }
+    this._tdPick = true;
+    td.start(this, true);
+    this._onTd();
+  }
+  /* The name is sent when the player connects, so rename = reconnect with a fresh player (same identity). */
+  _tdRename() {
+    const td = maepTD();
+    try { if (td.player) { td.player.disconnect('user_request'); td.player.destroy && td.player.destroy(); } } catch (e) { /* ignore */ }
+    td.player = null; td.status = 'off';
+    td.start(this, true);
+  }
+  _htmlThisDevice() {
+    if (!this._config.this_device) return '';
+    const td = maepTD(), e = this._tdEnt(), kind = TD_IS_MOBILE ? 'phone' : 'browser';
+    const nm = td.name || ('This ' + kind);
+    let status, btns;
+    if (td.status === 'connected') {
+      status = e ? (e === this._player ? 'Connected · selected' : 'Connected · ready to play') : 'Connected · adding it to Home Assistant…';
+      btns = (e && e !== this._player ? `<button class="pill sm cyan" data-a="pick" data-e="${e}">Play here</button>` : '') + '<button class="pill sm red" data-a="tdoff">Turn off</button>';
+    } else if (td.status === 'loading' || td.status === 'connecting') {
+      status = td.err || 'Connecting…';
+      btns = '<button class="pill sm red" data-a="tdoff">Turn off</button>';
+    } else if (td.status === 'error' || td.status === 'needtoken') {
+      status = td.err || 'Needs a Music Assistant access token';
+      btns = '<button class="pill sm green" data-a="tdon">Try again</button>' + (this._config.ma_token ? '' : '<button class="pill sm" data-a="tdtoken">Change token</button>');
+    } else {
+      status = 'Off · turn on to play music on this ' + kind;
+      btns = '<button class="pill sm green" data-a="tdon">Turn on</button>';
+    }
+    return `<div class="scard tdcard ${td.status === 'connected' ? 'on' : ''}">
+        <div class="spick"><span class="orb">${I.phone}</span><span class="stxt"><b>This ${kind}${td.name ? ' · ' + esc(nm) : ''}</b><small>${esc(status)}</small></span></div>
+        <div class="sbtns">${td.status === 'connected' ? '<button class="pill sm" data-a="tdname">Rename</button>' : ''}${btns}</div></div>`;
+  }
+  /* Lock screen / notification controls on the phone while its own speaker is playing. */
+  _tdSession() {
+    const e = this._tdEnt(); if (!e || !('mediaSession' in navigator)) return;
+    const s = this._st(e), a = s.attributes, ms = navigator.mediaSession;
+    const td = maepTD();
+    if (td.player && td.player.setCorrectionMode) {
+      const grouped = (a.group_members || []).length > 1;
+      const mode = grouped ? 'sync' : 'quality-local';
+      if (td.player.correctionMode !== mode) { try { td.player.setCorrectionMode(mode); } catch (err) { /* ignore */ } }
+    }
+    if (s.state !== 'playing' && s.state !== 'paused') return;
+    const key = [a.media_title, a.media_artist, a.entity_picture].join('|');
+    if (key !== this._tdMsKey && typeof MediaMetadata !== 'undefined') {
+      this._tdMsKey = key;
+      const pic = a.entity_picture ? new URL(a.entity_picture, location.href).href : '';
+      try { ms.metadata = new MediaMetadata({ title: a.media_title || '', artist: a.media_artist || '', album: a.media_album_name || '', artwork: pic ? [{ src: pic, sizes: '512x512' }] : [] }); } catch (err) { /* ignore */ }
+      if (!this._tdMsSet) {
+        this._tdMsSet = true;
+        const call = (svc) => () => { const t = this._tdEnt(); if (t) this._svc('media_player', svc, {}, { entity_id: t }).catch(() => {}); };
+        [['play', 'media_play'], ['pause', 'media_pause'], ['nexttrack', 'media_next_track'], ['previoustrack', 'media_previous_track']].forEach(([act, svc]) => { try { ms.setActionHandler(act, call(svc)); } catch (err) { /* ignore */ } });
+      }
+    }
+    try { ms.playbackState = s.state === 'playing' ? 'playing' : 'paused'; } catch (err) { /* ignore */ }
   }
 
   async _loadPlayers() {
@@ -288,7 +596,10 @@ class MAEasyPlayerCard extends HTMLElement {
     all.forEach((e) => { const s = H.states[e]; if (s && s.attributes.mass_player_type === 'group' && !ex.has(e) && (!inc.length || inc.includes(e))) (this._baseMembers(e) || []).forEach((m) => children.add(m)); });
     /* A speaker with a before_play_scripts entry stays listed while offline: its script wakes it when you play. */
     const wake = this._config.before_play_scripts || {};
-    return all.map((e) => H.states[e]).filter((s) => s && (s.state !== 'unavailable' || !!wake[s.entity_id]) && !ex.has(s.entity_id) && !children.has(s.entity_id) && (!inc.length || inc.includes(s.entity_id))
+    /* this_device: this browser's own player is always offered here, even with include / exclude lists. */
+    const td = this._tdEnt();
+    if (td && !all.includes(td)) all.push(td);
+    return all.map((e) => H.states[e]).filter((s) => s && (s.entity_id === td ? s.state !== 'unavailable' : (s.state !== 'unavailable' || !!wake[s.entity_id]) && !ex.has(s.entity_id) && !children.has(s.entity_id) && (!inc.length || inc.includes(s.entity_id)))
       && (((s.attributes.supported_features || 0) & 512) || s.state === 'unavailable')
       /* MA also makes "dashboard" copies of some players (no mass_player_type) — hide those unless listed in include. */
       && (s.attributes.mass_player_type || inc.includes(s.entity_id) || !!wake[s.entity_id]))
@@ -772,6 +1083,7 @@ class MAEasyPlayerCard extends HTMLElement {
           <div class="row">${added.length ? `<button class="pill sm" data-a="savepreset">Save as one-tap group</button><button class="pill sm" data-a="ungroup">Ungroup all</button>` : ''}</div></div>
         ${presets.length ? `<div class="row wrap"><span class="muted sm">One-tap groups:</span>${presets.map((p, i) => `<button class="pill cyan" data-a="preset" data-i="${i}">${esc(p.name)}</button>`).join('')}</div>` : '<div class="muted sm">Tip: group some speakers, then “Save as one-tap group” to make a button for it. Long-press a saved group to delete it.</div>'}
       </section>
+      ${this._htmlThisDevice()}
       <span class="sec">Select a speaker to control it · Add to group it with ${esc(leader ? this._name(leader) : 'the current speaker')}</span>
       <div class="spk">${sp.map((s) => {
         const e = s.entity_id, isLeader = e === leader, inGroup = added.includes(e), otherLeader = !isLeader && !inGroup ? this._leaderOf(e) : null;
@@ -819,6 +1131,7 @@ class MAEasyPlayerCard extends HTMLElement {
 
   _onHass() {
     if (!this._built) return;
+    if (this._config.this_device) { this._tdSession(); if (this._tdPick || (maepTD().status === 'connected' && !this._tdEnt())) this._onTd(); }
     this._autoFollow();
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
@@ -1051,11 +1364,11 @@ class MAEasyPlayerCard extends HTMLElement {
 
   /* In-card name box. The browser's prompt() can leave a tablet's on-screen keyboard up afterwards;
      this one blurs its input and removes itself, so the keyboard closes. Resolves to the trimmed name, or '' if cancelled. */
-  _askName(label, def) {
+  _askName(label, def, hint) {
     return new Promise((resolve) => {
       const root = this.shadowRoot, old = root.querySelector('.ask'); if (old) old.remove();
       const box = document.createElement('div'); box.className = 'ask';
-      box.innerHTML = `<form class="askcard"><label class="sec" for="maep-ask">${esc(label)}</label>
+      box.innerHTML = `<form class="askcard"><label class="sec" for="maep-ask">${esc(label)}</label>${hint ? `<span class="askhint">${esc(hint)}</span>` : ''}
         <input id="maep-ask" type="text" autocomplete="off" enterkeyhint="done" value="${esc(def || '')}">
         <div class="row askbtns"><button type="button" class="pill sm" data-x="cancel">Cancel</button><button type="submit" class="pill sm green">Save</button></div></form>`;
       const inp = box.querySelector('input');
@@ -1184,6 +1497,10 @@ class MAEasyPlayerCard extends HTMLElement {
         break;
       }
       case 'mix': this._instantMix(); break;
+      case 'tdon': this._tdTurnOn(); break;
+      case 'tdoff': maepTD().stop(); break;
+      case 'tdtoken': lsSet('maep.td.token', ''); maepTD().stop(); this._tdTurnOn(); break;
+      case 'tdname': this._askName('Speaker name', maepTD().name).then((nm) => { if (nm && nm !== maepTD().name) { lsSet('maep.td.name', nm); this._toast('Renamed — reconnecting…'); this._tdRename(); } }); break;
       case 'lyrics': {
         const le = this._config.lyrics_entity;
         if (le && this._st(le)) this._do(this._svc('homeassistant', this._lyrOn() ? 'turn_off' : 'turn_on', {}, { entity_id: le }));
@@ -1401,6 +1718,8 @@ img.broken{display:none}
 .spick{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:0;border:none;background:transparent;text-align:left}
 .orb{flex:none;width:52px;height:52px;border-radius:17px;display:flex;align-items:center;justify-content:center;background:rgba(74,222,128,.14);color:var(--g)}
 .orb svg{width:24px;height:24px}
+.tdcard{border-style:dashed}
+.tdcard .spick{cursor:default}
 .scard.on .orb{background:radial-gradient(circle at 30% 22%,#BBF7D0 0%,#4ADE80 55%,#15803D 100%);color:#06120A}
 .stxt{display:flex;flex-direction:column;min-width:0}
 .stxt b{font-size:17px;font-weight:600}
@@ -1455,6 +1774,7 @@ img.broken{display:none}
 .ask{position:fixed;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding-top:7vh;background:rgba(5,6,12,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .askcard{width:min(580px,92vw);display:flex;flex-direction:column;gap:16px;padding:22px;border-radius:28px;border:1px solid rgba(139,233,255,.4);background:rgba(10,12,22,.95);box-shadow:0 30px 70px -20px rgba(0,0,0,.9);font-family:Outfit,Inter,system-ui,sans-serif;color:var(--tx)}
 .askcard input{height:60px;padding:0 18px;border-radius:18px;border:1px solid rgba(139,233,255,.45);background:rgba(5,6,12,.6);color:#fff;font:inherit;font-size:21px;outline:none}
+.askhint{margin-top:-8px;font-size:16px;line-height:1.45;color:var(--mu,rgba(255,255,255,.7))}
 .askcard input:focus{border-color:var(--c)}
 .askbtns{justify-content:flex-end}
 .askq{font-size:20px;font-weight:600;color:#fff;margin:2px 4px;line-height:1.3}
@@ -1586,6 +1906,10 @@ const MAEP_ED_LABELS = {
   instant_mix: 'Show the Instant mix button',
   mix_provider: 'Instant Mix source',
   mix_size: 'Instant Mix length (songs)',
+  this_device: 'Offer “This device” as a speaker',
+  ma_token: 'Music Assistant access token',
+  this_device_url: 'Music Assistant address for “This device”',
+  sendspin_library: 'Location of ma-easy-player-sendspin.js',
   ma_url: 'Music Assistant web address',
   config_entry_id: 'Music Assistant config entry ID',
   discover_rows: 'Discover page rows',
@@ -1606,6 +1930,10 @@ const MAEP_ED_HELP = {
   fullscreen_idle: 'Only on Now Playing while music is playing. 0 turns automatic full screen off.',
   lyrics_entity: 'An input_boolean. Leave empty and each screen remembers its own choice.',
   lyrics_offset: 'Negative numbers show lyrics later. Use it if one screen runs ahead.',
+  this_device: 'Adds a “This phone / This browser” row to the Speakers screen. Turning it on makes the screen showing the card a Music Assistant speaker.',
+  ma_token: 'Optional. Leave empty and each device asks for a token once and keeps it to itself. A token here is visible to anyone who can edit this dashboard.',
+  this_device_url: 'Leave empty to use the Music Assistant web address. Needs to be https if the dashboard is opened through https.',
+  sendspin_library: 'Leave empty: it’s found next to the card file, or downloaded from GitHub.',
   ma_url: 'Leave empty to use this address on port 8095.',
   config_entry_id: 'Leave empty to find it automatically.',
 };
@@ -1686,6 +2014,14 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         ...(c.instant_mix !== false ? [
           { name: 'mix_provider', selector: { text: {} } },
           { name: 'mix_size', selector: num(10, 200, 5) },
+        ] : []),
+      ] },
+      { type: 'expandable', name: 'maep_td', flatten: true, title: 'This device as a speaker', icon: 'mdi:cellphone-sound', schema: [
+        { name: 'this_device', selector: { boolean: {} } },
+        ...(c.this_device ? [
+          { name: 'ma_token', selector: { text: { type: 'password' } } },
+          { name: 'this_device_url', selector: { text: {} } },
+          { name: 'sendspin_library', selector: { text: {} } },
         ] : []),
       ] },
       perSpeaker('before_play_scripts', 'Wake speakers before playing (script per speaker)', { entity: { domain: 'script' } }),

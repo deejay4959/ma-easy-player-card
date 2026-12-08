@@ -32,6 +32,11 @@ What that means for you:
 
 ---
 
+## What's new in 2.7.0
+
+- **This device as a speaker** (`this_device`): the phone, tablet or computer showing the card can become a Music Assistant speaker, the same way Music Assistant's own web player does. Turn it on from the Speakers screen, and the card adds it to Music Assistant and Home Assistant so you can play to it, group it, and control it like any other speaker. See [This device as a speaker](#this-device-as-a-speaker).
+- New companion file **`ma-easy-player-sendspin.js`**. It only loads when you turn this feature on.
+
 ## What's new in 2.6.2
 
 - **Up next tray works with Tidal** ([#1](https://github.com/deejay4959/ma-easy-player-card/issues/1)): some Tidal songs made the Queue Actions integration (`mass_queue`) reject the whole queue ("expected bool at 'favorite'"), so the tray stayed empty. When that happens, the card now reads the upcoming songs straight from Music Assistant instead.
@@ -142,6 +147,11 @@ What that means for you:
 - **Phone layout:** a slim row of icon-only section buttons, the player first, and Stop all music and your toggle buttons below the player
 - Optional **Home** button at the top of the rail for wall tablets that hide the sidebar
 
+**This device as a speaker**
+
+- Turn the phone, tablet or computer you're holding into a Music Assistant speaker from the Speakers screen (`this_device`)
+- On phones the music keeps playing with the screen off, with play/pause and skip on the lock screen
+
 ---
 
 ## Requirements
@@ -151,6 +161,7 @@ What that means for you:
 | Home Assistant with the **Music Assistant** integration | Everything (required) |
 | **Music Assistant Queue Actions** (`mass_queue`) custom integration | The Up next tray, Instant mix, the Discover page, and accurate "can this speaker group?" checks. Optional: the rest of the card works without it. |
 | A music provider in Music Assistant that offers **similar tracks** (Plex by default) | Instant mix only |
+| Music Assistant 2.7 or newer, a Music Assistant **access token**, and `mass_queue` | This device as a speaker only |
 
 ---
 
@@ -169,7 +180,8 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.6.2` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.7.0` as a **JavaScript module**.
+   If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -281,6 +293,10 @@ include:
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |
+| `this_device` | boolean | `false` | Adds a **This phone / This browser** row to the Speakers screen, to use the device showing the card as a speaker. See [This device as a speaker](#this-device-as-a-speaker). |
+| `ma_token` | string | none | Music Assistant access token for `this_device`. Leave it out and each device asks once and keeps the token to itself (recommended: a token in the card config can be read by anyone who can edit the dashboard). |
+| `this_device_url` | string | `ma_url` | Music Assistant address the device connects to. Only needed if it differs from `ma_url`, for example an `https` address. |
+| `sendspin_library` | string | auto | Where to load `ma-easy-player-sendspin.js` from. By default: next to the card file, then the matching GitHub release on jsDelivr. |
 
 **Tip:** the card is designed to fill a large area. It works best in a **panel** view or a large grid area on a wall-tablet dashboard.
 
@@ -294,6 +310,33 @@ Instant mix asks Music Assistant for songs that are similar to the one playing, 
 - By default it uses **Plex** (Plex's sonic analysis gives great results). If your library is on another provider that supports similar tracks, set `mix_provider` to that provider's name. I've only tested Plex.
 - If the playing song isn't in that provider's library (for example a song from Tidal or Spotify), the mix comes from the service the song is playing from instead, the same way Music Assistant's own "endless" mix works. Those songs stream from that service.
 - If no service can find similar songs, the card tells you instead of guessing.
+
+---
+
+## This device as a speaker
+
+With `this_device: true`, the Speakers screen gets a **This phone** (or **This browser**) row. Tap **Turn on** and the device showing the card becomes a Music Assistant speaker. It shows up in Music Assistant and in Home Assistant like any other speaker, so you can play to it, group it with other Sendspin speakers, or **Move music here**. It uses Sendspin, Music Assistant's own streaming protocol and the same code Music Assistant's built-in web player uses.
+
+```yaml
+type: custom:ma-easy-player-card
+this_device: true
+```
+
+The first time on each device the card asks for two things:
+
+1. **A Music Assistant access token.** In Music Assistant, open your profile, go to **Long-lived access tokens**, select **Create**, and paste the token in. The card keeps it on that device only.
+2. **A name** for the speaker, for example "Doug's phone".
+
+After that, the device reconnects by itself whenever the dashboard opens, until you tap **Turn off**. Each phone or tablet is its own speaker.
+
+Good to know:
+
+- **At home.** The device connects straight to Music Assistant (`ma_url`, usually `http://…:8095`). If the dashboard is open through an `https` address (for example Nabu Casa), the browser blocks that connection; the row then says so. Use Home Assistant's local address at home, or set `this_device_url` to an `https` address for Music Assistant.
+- **Screen off.** On phones the sound goes through a normal audio element, so it keeps playing with the screen off and shows controls on the lock screen. If your phone stops it anyway, check that battery saving isn't putting the app or browser to sleep.
+- **Sound starts after a tap.** Browsers only allow sound after you touch the page. After the dashboard reloads, touch the card once before playing to it from another screen.
+- **Needs `mass_queue`.** The card uses it to pair the new speaker and to show it in Home Assistant (Music Assistant hides browser players from Home Assistant by default).
+- **When it's off**, Music Assistant removes the speaker, and it disappears from Home Assistant until you turn it on again.
+- **Companion file.** The player code is in `ma-easy-player-sendspin.js` (about 190 KB), loaded only when you turn this on. If your install only copied the card file, the card downloads the companion file from this repository's release instead.
 
 ---
 
@@ -318,6 +361,7 @@ Pull requests are very welcome, and so are forks. Please keep the spirit of the 
 - Built by a Home Assistant hobbyist with help from Claude (Anthropic)
 - Inspired by the Music Assistant community's "Custom Lovelace UI" discussion (#2601) and other community player cards
 - Uses the Music Assistant integration and the Music Assistant Queue Actions (`mass_queue`) integration
+- **This device as a speaker** bundles [sendspin-js](https://github.com/Sendspin/sendspin-js) 5.0.0 (Apache License 2.0, Open Home Foundation) and the noble cryptography libraries (MIT, Paul Miller) in `ma-easy-player-sendspin.js`
 
 ## License
 
