@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.7.0';
+const CCM_VERSION = '2.7.1';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -88,6 +88,8 @@ const MAEP_SRC = (() => {
 })();
 const TD_HOST = 'maep-sendspin.invalid';
 const TD_IS_MOBILE = /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/* The Home Assistant phone app pauses its page when the screen locks, so the music stops after a few seconds there. */
+const TD_IN_HA_APP = /Home ?Assistant\//i.test(navigator.userAgent) && TD_IS_MOBILE;
 const tdSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* A WebSocket stand-in for the Sendspin library: opens the real socket to Music Assistant, sends the
@@ -507,8 +509,9 @@ class MAEasyPlayerCard extends HTMLElement {
       status = 'Off · turn on to play music on this ' + kind;
       btns = '<button class="pill sm green" data-a="tdon">Turn on</button>';
     }
+    const note = TD_IN_HA_APP ? '<small class="tdnote">In the Home Assistant app, music stops a few seconds after the screen locks. To keep listening with the screen off, open this dashboard in Chrome.</small>' : '';
     return `<div class="scard tdcard ${td.status === 'connected' ? 'on' : ''}">
-        <div class="spick"><span class="orb">${I.phone}</span><span class="stxt"><b>This ${kind}${td.name ? ' · ' + esc(nm) : ''}</b><small>${esc(status)}</small></span></div>
+        <div class="spick"><span class="orb">${I.phone}</span><span class="stxt"><b>This ${kind}${td.name ? ' · ' + esc(nm) : ''}</b><small>${esc(status)}</small>${note}</span></div>
         <div class="sbtns">${td.status === 'connected' ? '<button class="pill sm" data-a="tdname">Rename</button>' : ''}${btns}</div></div>`;
   }
   /* Lock screen / notification controls on the phone while its own speaker is playing. */
@@ -1720,6 +1723,7 @@ img.broken{display:none}
 .orb svg{width:24px;height:24px}
 .tdcard{border-style:dashed}
 .tdcard .spick{cursor:default}
+.tdcard .tdnote{margin-top:4px;color:#FCD34D;white-space:normal}
 .scard.on .orb{background:radial-gradient(circle at 30% 22%,#BBF7D0 0%,#4ADE80 55%,#15803D 100%);color:#06120A}
 .stxt{display:flex;flex-direction:column;min-width:0}
 .stxt b{font-size:17px;font-weight:600}
@@ -1906,7 +1910,7 @@ const MAEP_ED_LABELS = {
   instant_mix: 'Show the Instant mix button',
   mix_provider: 'Instant Mix source',
   mix_size: 'Instant Mix length (songs)',
-  this_device: 'Offer “This device” as a speaker',
+  this_device: 'Offer “This device” as a speaker (experimental)',
   ma_token: 'Music Assistant access token',
   this_device_url: 'Music Assistant address for “This device”',
   sendspin_library: 'Location of ma-easy-player-sendspin.js',
@@ -1930,7 +1934,7 @@ const MAEP_ED_HELP = {
   fullscreen_idle: 'Only on Now Playing while music is playing. 0 turns automatic full screen off.',
   lyrics_entity: 'An input_boolean. Leave empty and each screen remembers its own choice.',
   lyrics_offset: 'Negative numbers show lyrics later. Use it if one screen runs ahead.',
-  this_device: 'Adds a “This phone / This browser” row to the Speakers screen. Turning it on makes the screen showing the card a Music Assistant speaker.',
+  this_device: 'Adds a “This phone / This browser” row to the Speakers screen. Turning it on makes the screen showing the card a Music Assistant speaker. On phones, use Chrome: the Home Assistant app stops the music when the screen locks.',
   ma_token: 'Optional. Leave empty and each device asks for a token once and keeps it to itself. A token here is visible to anyone who can edit this dashboard.',
   this_device_url: 'Leave empty to use the Music Assistant web address. Needs to be https if the dashboard is opened through https.',
   sendspin_library: 'Leave empty: it’s found next to the card file, or downloaded from GitHub.',
@@ -2016,7 +2020,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
           { name: 'mix_size', selector: num(10, 200, 5) },
         ] : []),
       ] },
-      { type: 'expandable', name: 'maep_td', flatten: true, title: 'This device as a speaker', icon: 'mdi:cellphone-sound', schema: [
+      { type: 'expandable', name: 'maep_td', flatten: true, title: 'This device as a speaker (experimental)', icon: 'mdi:cellphone-sound', schema: [
         { name: 'this_device', selector: { boolean: {} } },
         ...(c.this_device ? [
           { name: 'ma_token', selector: { text: { type: 'password' } } },
