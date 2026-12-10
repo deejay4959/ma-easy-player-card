@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.7.1';
+const CCM_VERSION = '2.7.2';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -1861,7 +1861,8 @@ img.broken{display:none}
 .libhead .row{flex-wrap:wrap}
 .groupbox{padding:14px}
 .gsum{font-size:17px}
-.mini{position:sticky;bottom:96px;z-index:4}
+/* 2.7.2: the bottom margin lets the last item (e.g. the bottom speaker) scroll up clear of the floating now-playing bar. */
+.mini{position:sticky;bottom:96px;z-index:4;margin-bottom:96px}
 }
 `;
 

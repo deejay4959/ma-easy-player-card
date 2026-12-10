@@ -32,6 +32,10 @@ What that means for you:
 
 ---
 
+## What's new in 2.7.2
+
+- **Fix (phones):** the now-playing bar at the bottom no longer covers the last item on a screen. On the Speakers list the bottom speaker's buttons were hidden behind it and couldn't be scrolled clear (issue #2).
+
 ## What's new in 2.7.1
 
 - **Experimental: this device as a speaker** (`this_device`, off unless you add it). See [This device as a speaker (experimental)](#this-device-as-a-speaker-experimental). On phones it needs Chrome: the Home Assistant app stops the music a few seconds after the screen locks, and the card now says so in that case.
@@ -175,7 +179,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.7.1` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.7.2` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
