@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.8.0';
+const CCM_VERSION = '2.8.1';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -57,13 +57,18 @@ const artSize = (url) => new Promise((res) => {
   setTimeout(() => fin(-1), 8000); im.src = url;
 });
 const artItunes = async (artist, title) => {
-  const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=15&term=' + encodeURIComponent(artFirst(artist) + ' ' + artNorm(title)));
+  const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=25&term=' + encodeURIComponent(artFirst(artist) + ' ' + artNorm(title)));
   if (!r.ok) return null;
   const list = ((await r.json()) || {}).results || [];
   const t = artNorm(title);
-  const hit = list.find((x) => artSame(x.artistName, artFirst(artist)) && artNorm(x.trackName) === t)
-    || list.find((x) => artSame(x.artistName, artFirst(artist)) && (artNorm(x.trackName).startsWith(t) || t.startsWith(artNorm(x.trackName))));
-  return hit && hit.artworkUrl100 ? hit.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1200x1200bb.jpg') : null;
+  const ok = list.filter((x) => x.artworkUrl100 && artSame(x.artistName, artFirst(artist)));
+  const exact = ok.filter((x) => artNorm(x.trackName) === t);
+  const cands = exact.length ? exact : ok.filter((x) => artNorm(x.trackName).startsWith(t) || t.startsWith(artNorm(x.trackName)));
+  /* Prefer the original album: skip greatest-hits, live and soundtrack albums when another copy exists, then take the earliest release. */
+  const comp = (x) => /\b(greatest|essential|best of|hits|collection|anthology|gold|definitive|ultimate|live|soundtrack|karaoke|tribute|now that|playlist|years|edition 2)\b/i.test(x.collectionName || '') || x.collectionArtistName === 'Various Artists' ? 1 : 0;
+  cands.sort((a, b) => comp(a) - comp(b) || String(a.releaseDate || '9').localeCompare(String(b.releaseDate || '9')));
+  const hit = cands[0];
+  return hit ? hit.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1200x1200bb.jpg') : null;
 };
 const artMusicBrainz = async (artist, title) => {
   const q = 'recording:"' + artNorm(title).replace(/"/g, '') + '" AND artist:"' + artFirst(artist).replace(/"/g, '') + '"';
@@ -73,7 +78,7 @@ const artMusicBrainz = async (artist, title) => {
   for (const rec of recs) {
     const who = (rec['artist-credit'] || []).map((c) => c.name).join(' ');
     if (!artSame(who, artFirst(artist)) && !artSame(artFirst(who), artFirst(artist))) continue;
-    const rels = (rec.releases || []).filter((x) => x.status !== 'Bootleg');
+    const rels = (rec.releases || []).filter((x) => x.status !== 'Bootleg' && !(((x['release-group'] || {})['secondary-types']) || []).some((y) => /compilation|live|soundtrack/i.test(y)));
     rels.sort((a, b) => (((b['release-group'] || {})['primary-type'] === 'Album') - ((a['release-group'] || {})['primary-type'] === 'Album')));
     for (const rel of rels.slice(0, 3)) {
       const url = 'https://coverartarchive.org/release/' + rel.id + '/front-1200';

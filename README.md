@@ -32,6 +32,10 @@ What that means for you:
 
 ---
 
+## What's new in 2.8.1
+
+- Sharper art now prefers the song's original album over greatest-hits, live and soundtrack albums.
+
 ## What's new in 2.8.0
 
 - **Sharper album art.** Live radio like SiriusXM often sends tiny thumbnail art. When the art is narrower than `min_art_width` (400 px by default) and the song has an artist and title, the card looks it up on Apple's iTunes Search, then MusicBrainz / Cover Art Archive, and shows the sharper copy (up to 1200 px). The swap happens as the song starts, with a quick fade. No account or key needed. It's only used when the artist matches; otherwise the original art stays, so talk shows, sports and ads keep their station art. Set `min_art_width: 0` to turn it off. The browser console lists each song whose art was replaced or couldn't be improved.
@@ -183,7 +187,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.8.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.8.1` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
