@@ -32,6 +32,10 @@ What that means for you:
 
 ---
 
+## What's new in 2.8.0
+
+- **Sharper album art.** Live radio like SiriusXM often sends tiny thumbnail art. When the art is narrower than `min_art_width` (400 px by default) and the song has an artist and title, the card looks it up on Apple's iTunes Search, then MusicBrainz / Cover Art Archive, and shows the sharper copy (up to 1200 px). The swap happens as the song starts, with a quick fade. No account or key needed. It's only used when the artist matches; otherwise the original art stays, so talk shows, sports and ads keep their station art. Set `min_art_width: 0` to turn it off. The browser console lists each song whose art was replaced or couldn't be improved.
+
 ## What's new in 2.7.2
 
 - **Fix (phones):** the now-playing bar at the bottom no longer covers the last item on a screen. On the Speakers list the bottom speaker's buttons were hidden behind it and couldn't be scrolled clear (issue #2).
@@ -179,7 +183,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.7.2` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.8.0` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -232,6 +236,7 @@ lyrics: true                              # Lyrics button on Now Playing (time-s
 lyrics_entity: input_boolean.music_lyrics # optional: one switch for lyrics on every screen
 save_playlist: true                       # Save button in the Up next tray
 background_blur: 40                       # softer or sharper album-art background (0-150, default 70)
+min_art_width: 400                        # find sharper art when it's narrower than this (0 = off)
 show_playing_on: true                     # the "Playing on …" line above the song title
 show_radio: false                         # hide menu buttons you don't use (show_discover, show_playlists,
 show_albums: false                        #   show_artists, show_albums, show_radio, show_search)
@@ -289,6 +294,7 @@ include:
 | `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
 | `background_blur` | number | `70` | How soft the album-art background behind Now Playing is, in pixels. `0` shows the art sharp (it stays dimmed so text is readable); up to `150`. |
+| `min_art_width` | number | `400` | Album art narrower than this (in pixels) is swapped for a sharper copy from iTunes or MusicBrainz / Cover Art Archive when the artist matches. Mainly helps SiriusXM and other live radio. `0` turns it off. |
 | `show_playing_on` | boolean | `true` | Set to `false` to hide the "Playing on …" line above the song title (Now Playing, full screen and display-only views). |
 | `show_discover`, `show_playlists`, `show_artists`, `show_albums`, `show_radio`, `show_search` | boolean | `true` | Set any to `false` to hide that button from the menu. Now Playing always shows. |
 | `config_entry_id` | string | auto-detected | Only needed if you run more than one Music Assistant instance. |

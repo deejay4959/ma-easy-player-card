@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.7.2';
+const CCM_VERSION = '2.8.0';
 
 const I = {
   disc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -41,6 +41,47 @@ const I = {
   lyrics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.5" cy="8.5" r="4.5"/><path d="M12.3 11.7L4 20l1.5 1.5 8.3-8.3"/><path d="M13 6l5 5"/></svg>',
 };
 
+/* Sharper album art. Live radio (SiriusXM and others) often sends tiny thumbnails. When the art is narrower
+   than min_art_width (default 400 px; 0 = off) and the song has an artist and title, look the song up on
+   Apple's iTunes Search (no key), then MusicBrainz / Cover Art Archive, and show that copy instead.
+   Only used when the artist matches; otherwise the original art stays. Results are kept per song. */
+const MAEP_ART = new Map();
+const artNorm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const artFirst = (a) => String(a || '').split(/,|&|\/|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+with\s+|\s+x\s+/i)[0].trim();
+const artSame = (a, b) => { a = artNorm(a); b = artNorm(b); return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ')); };
+const artSize = (url) => new Promise((res) => {
+  const im = new Image(); let done = false;
+  const fin = (w) => { if (!done) { done = true; res(w); } };
+  im.onload = () => fin(im.naturalWidth || 0); im.onerror = () => fin(-1);
+  setTimeout(() => fin(-1), 8000); im.src = url;
+});
+const artItunes = async (artist, title) => {
+  const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=15&term=' + encodeURIComponent(artFirst(artist) + ' ' + artNorm(title)));
+  if (!r.ok) return null;
+  const list = ((await r.json()) || {}).results || [];
+  const t = artNorm(title);
+  const hit = list.find((x) => artSame(x.artistName, artFirst(artist)) && artNorm(x.trackName) === t)
+    || list.find((x) => artSame(x.artistName, artFirst(artist)) && (artNorm(x.trackName).startsWith(t) || t.startsWith(artNorm(x.trackName))));
+  return hit && hit.artworkUrl100 ? hit.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1200x1200bb.jpg') : null;
+};
+const artMusicBrainz = async (artist, title) => {
+  const q = 'recording:"' + artNorm(title).replace(/"/g, '') + '" AND artist:"' + artFirst(artist).replace(/"/g, '') + '"';
+  const r = await fetch('https://musicbrainz.org/ws/2/recording?fmt=json&limit=5&query=' + encodeURIComponent(q));
+  if (!r.ok) return null;
+  const recs = ((await r.json()) || {}).recordings || [];
+  for (const rec of recs) {
+    const who = (rec['artist-credit'] || []).map((c) => c.name).join(' ');
+    if (!artSame(who, artFirst(artist)) && !artSame(artFirst(who), artFirst(artist))) continue;
+    const rels = (rec.releases || []).filter((x) => x.status !== 'Bootleg');
+    rels.sort((a, b) => (((b['release-group'] || {})['primary-type'] === 'Album') - ((a['release-group'] || {})['primary-type'] === 'Album')));
+    for (const rel of rels.slice(0, 3)) {
+      const url = 'https://coverartarchive.org/release/' + rel.id + '/front-1200';
+      if ((await artSize(url)) > 0) return url;
+    }
+  }
+  return null;
+};
 /* Lyrics come from LRCLIB (lrclib.net), the free public lyrics database Music Assistant also uses. */
 const parseLrc = (txt) => {
   const out = [];
@@ -528,7 +569,8 @@ class MAEasyPlayerCard extends HTMLElement {
     const key = [a.media_title, a.media_artist, a.entity_picture].join('|');
     if (key !== this._tdMsKey && typeof MediaMetadata !== 'undefined') {
       this._tdMsKey = key;
-      const pic = a.entity_picture ? new URL(a.entity_picture, location.href).href : '';
+      const big = this._artFor(a.entity_picture, a.media_title, a.media_artist);
+      const pic = big ? new URL(big, location.href).href : '';
       try { ms.metadata = new MediaMetadata({ title: a.media_title || '', artist: a.media_artist || '', album: a.media_album_name || '', artwork: pic ? [{ src: pic, sizes: '512x512' }] : [] }); } catch (err) { /* ignore */ }
       if (!this._tdMsSet) {
         this._tdMsSet = true;
@@ -838,7 +880,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const s = this._st(this._player);
     if (this._view === 'now' || !s || !s.attributes.media_title || !['playing', 'paused'].includes(s.state)) { el.innerHTML = ''; el.style.display = 'none'; return; }
     el.style.display = '';
-    const pic = s.attributes.entity_picture;
+    const pic = this._artFor(s.attributes.entity_picture, s.attributes.media_title, s.attributes.media_artist);
     el.innerHTML = `<button class="minimain" data-a="view" data-v="now">
         <span class="miniart" style="background:${gradFor(s.attributes.media_title)}">${pic ? `<img src="${esc(pic)}" alt="">` : ''}</span>
         <span class="minitxt"><b>${esc(s.attributes.media_title)}</b><small>${esc(s.attributes.media_artist || '')} · ${esc(this._groupLabel())}</small></span>
@@ -846,11 +888,53 @@ class MAEasyPlayerCard extends HTMLElement {
       <button class="miniplay" data-a="playpause" aria-label="${s.state === 'playing' ? 'Pause' : 'Play'}">${s.state === 'playing' ? I.pause : I.play}</button>`;
   }
 
+  /* Return the sharper copy of this song's art if one was found; otherwise the original (and start a check). */
+  _artFor(pic, title, artist) {
+    const min = this._config.min_art_width == null ? 400 : Number(this._config.min_art_width) || 0;
+    if (!pic || !min || !title || !artist) return pic;
+    const key = pic + '|' + title + '|' + artist;
+    const c = MAEP_ART.get(key);
+    if (c && c.url) return c.url;
+    if (!c) { MAEP_ART.set(key, { busy: true }); this._checkArt(key, pic, title, artist, min); }
+    return pic;
+  }
+  async _checkArt(key, pic, title, artist, min) {
+    let url = null;
+    try {
+      const w = await artSize(new URL(pic, location.href).href);
+      if (w > 0 && w < min) {
+        let tries = [[artist, title]];
+        /* Some stations put "Artist - Title" in the title. */
+        const m = String(title).match(/^(.+?)\s+-\s+(.+)$/);
+        if (m) tries.push([m[1], m[2]]);
+        for (const [ar, ti] of tries) {
+          for (const find of [artItunes, artMusicBrainz]) {
+            let u = null; try { u = await find(ar, ti); } catch (e) { /* try the next source */ }
+            if (u && (await artSize(u)) > w) { url = u; break; }
+          }
+          if (url) break;
+        }
+        console.info('MA Easy Player: ' + (url ? 'sharper art used' : 'low-resolution art, no better copy found') + ' for "' + title + '" by ' + artist + ' (' + w + ' px)' + (url ? ' → ' + url : ''));
+      }
+    } catch (e) { /* keep the original */ }
+    MAEP_ART.set(key, url ? { url } : { none: true });
+    if (!url) return;
+    const lm = this._lastMeta;
+    if (lm && lm.title === title && lm.artist === artist) lm.pic = url;
+    const s = this._st(this._player), a = s && s.attributes;
+    if (!a || a.media_title !== title || a.media_artist !== artist) return;
+    const img = this.shadowRoot.querySelector('.art img');
+    if (img) { img.classList.add('artfade'); img.src = url; }
+    const mi = this.shadowRoot.querySelector('.miniart img'); if (mi) mi.src = url;
+    this._applyWash();
+    if (this._config.this_device) { this._tdMsKey = null; this._tdSession(); }
+  }
+
   /* Music Assistant briefly reports idle/no title between songs; hold the last song on screen for a few seconds. */
   _nowMeta(s) {
     const a = s.attributes;
     if (['playing', 'paused', 'buffering'].includes(s.state) && a.media_title) {
-      this._lastMeta = { player: s.entity_id, title: a.media_title, artist: a.media_artist, album: a.media_album_name, pic: a.entity_picture, dur: a.media_duration };
+      this._lastMeta = { player: s.entity_id, title: a.media_title, artist: a.media_artist, album: a.media_album_name, pic: this._artFor(a.entity_picture, a.media_title, a.media_artist), dur: a.media_duration };
       this._lastAt = Date.now();
       return this._lastMeta;
     }
@@ -858,7 +942,7 @@ class MAEasyPlayerCard extends HTMLElement {
     if (lm && lm.player === s.entity_id && left > 0) {
       clearTimeout(this._graceT);
       this._graceT = setTimeout(() => { if (this._view === 'now') this._renderView(); this._renderMini(); }, left + 50);
-      return Object.assign({}, lm, { grace: true, pic: a.entity_picture || lm.pic });
+      return Object.assign({}, lm, { grace: true, pic: (a.entity_picture && this._artFor(a.entity_picture, a.media_title, a.media_artist)) || lm.pic });
     }
     return null;
   }
@@ -1639,6 +1723,8 @@ h3.sec{margin-top:10px}
 .art{position:relative;flex:none;align-self:stretch;aspect-ratio:1;max-width:56%;border-radius:30px;overflow:hidden;box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center}
 .art>svg{width:96px;height:96px}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.art img.artfade{animation:maepartin .6s ease}
+@keyframes maepartin{from{opacity:.35}to{opacity:1}}
 img.broken{display:none}
 .info{position:relative;flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:20px;padding:6px 0 2px}
 .titles{display:flex;flex-direction:column;gap:6px;margin-top:auto}
@@ -1875,7 +1961,7 @@ img.broken{display:none}
 const MAEP_ED_DEFAULTS = {
   show_stop_all: true, follow_playing: true, volume_step: 5, show_playing_on: true,
   show_discover: true, show_playlists: true, show_artists: true, show_albums: true, show_radio: true, show_search: true,
-  fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70,
+  fullscreen_idle: 15, fullscreen_return: 120, background_blur: 70, min_art_width: 400,
   instant_mix: true, mix_size: 50, mix_provider: 'plex',
   discover_rows: 12, genre_limit: 24, genre_min_tracks: 15, genre_shuffle_size: 100,
 };
@@ -1888,6 +1974,7 @@ const MAEP_ED_LABELS = {
   compact: 'Compact layout (small tablets)',
   min_height: 'Minimum card height',
   background_blur: 'Background art blur',
+  min_art_width: 'Find sharper art below this width',
   display_only: 'Display only (TV / wall screen, no buttons)',
   home_path: 'Home button goes to (dashboard path)',
   show_stop_all: 'Show the Stop all music button',
@@ -1931,6 +2018,7 @@ const MAEP_ED_HELP = {
   stop_all_script: 'Optional. Leave empty and Stop all music stops every playing speaker.',
   mix_provider: 'Tried first for the mix. Plex works best. Songs it doesn’t have use the service they’re playing from (Tidal, Spotify, …).',
   background_blur: 'How soft the album-art background is. 0 shows the art sharp; the default is 70.',
+  min_art_width: 'Art narrower than this (like SiriusXM thumbnails) is swapped for a sharper copy from iTunes or MusicBrainz when the artist matches. 0 turns it off; the default is 400.',
   home_path: 'Example: /fire-tablet/home. Leave empty for no Home button.',
   fullscreen_idle: 'Only on Now Playing while music is playing. 0 turns automatic full screen off.',
   lyrics_entity: 'An input_boolean. Leave empty and each screen remembers its own choice.',
@@ -1989,6 +2077,7 @@ class MAEasyPlayerCardEditor extends HTMLElement {
         { name: 'display_only', selector: { boolean: {} } },
         { name: 'min_height', selector: num(200, 2000, 10, 'px') },
         { name: 'background_blur', selector: { number: { min: 0, max: 150, step: 5, mode: 'slider', unit_of_measurement: 'px' } } },
+        { name: 'min_art_width', selector: { number: { min: 0, max: 1000, step: 50, mode: 'box', unit_of_measurement: 'px' } } },
         { name: 'show_playing_on', selector: { boolean: {} } },
         { name: 'show_stop_all', selector: { boolean: {} } },
         ...(c.show_stop_all !== false ? [{ name: 'stop_all_script', selector: { entity: { domain: 'script' } } }] : []),
