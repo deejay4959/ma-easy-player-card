@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.15.0-test1';
+const CCM_VERSION = '2.15.0-test2';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -1120,6 +1120,15 @@ class MAEasyPlayerCard extends HTMLElement {
     return base;
   }
 
+  /* A Music Assistant group whose speakers are all offline has nothing to play on (it still reports idle itself).
+     Speakers a before_play_scripts entry wakes don't count as offline. */
+  _groupOffline(e) {
+    const s = this._st(e); if (!s || s.attributes.mass_player_type !== 'group' || s.state === 'playing') return false;
+    const wake = this._config.before_play_scripts || {}; if (wake[e]) return false;
+    let mem = (s.attributes.group_members || []).filter((m) => m !== e);
+    if (!mem.length) mem = this._baseMembers(e).filter((m) => m !== e);
+    return mem.length > 0 && mem.every((m) => { const x = this._st(m); return !!x && x.state === 'unavailable' && !wake[m]; });
+  }
   _addedMembers(leader) {
     const s = this._st(leader); if (!s) return [];
     const base = new Set(this._baseMembers(leader));
@@ -2428,7 +2437,7 @@ class MAEasyPlayerCard extends HTMLElement {
         const can = leader && !isLeader && !solo && this._canGroup(leader, e);
         const pw = this._powerOf(e);
         const playing = this._isPlaying(s), title = s.attributes.media_title;
-        const st = playing ? title || T_('Playing') : s.state === 'paused' || this._isPausedHere(e) ? T_('Paused') + (title ? ' · ' + title : '') : s.state === 'unavailable' ? T_('Asleep · wakes when you play') : pw === false ? T_('Off') : T_('Idle');
+        const st = playing ? title || T_('Playing') : s.state === 'paused' || this._isPausedHere(e) ? T_('Paused') + (title ? ' · ' + title : '') : this._groupOffline(e) ? T_('Offline · its speakers aren’t connected') : s.state === 'unavailable' ? T_('Asleep · wakes when you play') : pw === false ? T_('Off') : T_('Idle');
         const status = isLeader ? st : inGroup ? T_('In this group') : otherLeader ? T_('Grouped with {0}', this._name(otherLeader)) : st;
         let btn;
         if (isLeader) btn = `<span class="tag sel">${T_('Selected')}</span>`;
@@ -2484,7 +2493,7 @@ class MAEasyPlayerCard extends HTMLElement {
     const s = this._st(this._player);
     const a = s ? s.attributes : {};
     const sig = (s ? [s.state, a.media_title, a.media_artist, artSrc(a), a.volume_level, a.shuffle, a.repeat, (a.group_members || []).join(',')].join('|') : 'none') + '#' + this._volLevel(this._volEnt(this._player)) + '#' + this._muted() + '#' + this._extraVols().map((x) => x.entity + ':' + x.vol).join(',') + '#' + this._groupRows().map((x) => x.entity + ':' + x.vol + ':' + x.muted).join(',') + '#' + this._gvKey + '#' + this._lyrOn() + '#' + this._eqLit() + '#' + this._sleepLeft() + '#' + ((w) => w ? w.uri + w.name : '')(this._swOn(this._player));
-    const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '') + (artSrc(x.attributes) || '') + this._isPlaying(x) + this._volLevel(this._volEnt(x.entity_id))).join('|') : '';
+    const spSig = this._view === 'speakers' ? this._speakers().map((x) => x.entity_id + x.state + (x.attributes.group_members || []).join(',') + (x.attributes.media_title || '') + (artSrc(x.attributes) || '') + this._groupOffline(x.entity_id) + this._isPlaying(x) + this._volLevel(this._volEnt(x.entity_id))).join('|') : '';
     if (sig !== this._sig) {
       const titleChanged = !this._sig || this._sig.split('|')[1] !== String(a.media_title);
       this._sig = sig;
@@ -3573,7 +3582,8 @@ class MAEasyPlayerCard extends HTMLElement {
   _problem(e, type) {
     const what = T_('this ' + (WHAT[type] || 'item')), msg = String((e && (e.message || e.code)) || e || '').trim();
     let t;
-    if (/could not be found|not found|no longer available|could not find/i.test(msg)) t = what === 'station'
+    if (this._groupOffline(this._player)) t = T_('The speakers in “{0}” are offline, so there’s nothing to play on. Check that they have power and Wi-Fi. If they were set up again, add them to the group in Music Assistant.', this._name(this._player));
+    else if (/could not be found|not found|no longer available|could not find/i.test(msg)) t = what === 'station'
       ? T_('Music Assistant couldn’t find this station. Its source may have changed it: search for it again and add it to your library (a favorite station stays a favorite).')
       : T_('Music Assistant couldn’t find {0}. It may have been removed from its service.', what);
     else if (/provider|service/i.test(msg) && /unavailable|not available|not loaded/i.test(msg)) t = T_('The music service for {0} isn’t available in Music Assistant right now.', what);
@@ -4354,7 +4364,8 @@ h3.sec{margin-top:10px}
 .ahead.alb img{border-radius:16px;width:120px;height:120px}.ahead.alb .muted{margin-top:4px}
 .ahead{display:flex;align-items:center;gap:18px;margin:6px 0 18px}.ahead img{width:84px;height:84px;border-radius:50%;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.5)}.ahead h3{margin:0;font-size:28px;font-weight:700}
 .art.badged{overflow:visible}.art.badged>img{border-radius:inherit}
-.stbadge{position:absolute;z-index:2;left:-10px;bottom:-10px;width:22%;aspect-ratio:1;border-radius:50%;overflow:hidden;border:3px solid rgba(255,255,255,.9);box-shadow:0 6px 18px rgba(0,0,0,.55);background:#fff}
+/* Far enough out that the circle covers the cover's whole rounded corner. */
+.stbadge{position:absolute;z-index:2;left:max(-28px,-3.4%);bottom:max(-28px,-3.4%);width:min(22%,240px);aspect-ratio:1;border-radius:50%;overflow:hidden;border:3px solid rgba(255,255,255,.9);box-shadow:0 6px 18px rgba(0,0,0,.55);background:#fff}
 .stbadge img{position:static;width:100%;height:100%;object-fit:cover;display:block}
 .art img.artfade{animation:maepartin .6s ease}
 @keyframes maepartin{from{opacity:.35}to{opacity:1}}
@@ -5361,6 +5372,8 @@ const MAEP_STRINGS = {
     'Swiping a song in Up next': 'Wischen über einen Titel in „Als Nächstes“', 'Show a Remove button to tap, or remove the song right away.': 'Zeigt eine Taste „Entfernen“ zum Antippen oder entfernt den Titel sofort.', 'Shows a Remove button': 'Zeigt „Entfernen“ an', 'Removes it right away': 'Entfernt ihn sofort',
     'Long-press a saved group to delete it.': 'Eine gespeicherte Gruppe lange drücken, um sie zu löschen.', 'Delete': 'Löschen',
     'Jump through the list': 'Durch die Liste springen', 'Couldn’t jump there, try again': 'Sprung nicht möglich, bitte noch einmal versuchen',
+    'Offline · its speakers aren’t connected': 'Offline · Lautsprecher nicht verbunden',
+    'The speakers in “{0}” are offline, so there’s nothing to play on. Check that they have power and Wi-Fi. If they were set up again, add them to the group in Music Assistant.': 'Die Lautsprecher in „{0}“ sind offline, daher kann nichts abgespielt werden. Prüfe Strom und WLAN. Wurden sie neu eingerichtet, füge sie in Music Assistant wieder zur Gruppe hinzu.',
     'Starting…': 'Startet …', 'Starting on {0}': 'Startet auf {0}', 'Previous station': 'Vorheriger Sender', 'Next station': 'Nächster Sender',
     'Top songs': 'Top-Titel', 'Nothing played in {0} yet': 'In {0} wurde noch nichts gespielt', 'Just used': 'Gerade benutzt',
     'Added “{0}” to “{1}”': '„{0}“ zu „{1}“ hinzugefügt', 'Song not added': 'Titel nicht hinzugefügt',
