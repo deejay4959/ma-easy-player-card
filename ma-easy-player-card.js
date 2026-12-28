@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.15.0-test3';
+const CCM_VERSION = '2.15.0-test4';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -3910,6 +3910,8 @@ class MAEasyPlayerCard extends HTMLElement {
     if (!force && Date.now() - (this._sleepChk[pid] || 0) < 60000) return;
     this._sleepChk[pid] = Date.now();
     try { const r = await this._ma('players/sleep_timer/get', { player_id: pid }); this._sleepAt[pid] = typeof r === 'number' ? r : null; } catch (e) { /* keep what we had */ }
+    /* A timer set on another screen: this one can hand it over too. */
+    if (this._sleepAt[pid] && !(this._sleepWant || {})[pid] && !((this._sleepHeld || {})[pid] > Date.now())) this._sleepHold(P, pid, 0);
     this._onHass();
   }
   /* Seconds until the end of the song that will be playing in `target` seconds, so none is cut off: the rest of this
@@ -3931,16 +3933,39 @@ class MAEasyPlayerCard extends HTMLElement {
       return Math.round(total);
     } catch (e) { return target; }
   }
+  /* The last song has started: hand over to Music Assistant's own "stop at the end of this song" (2.11 and up). It holds
+     the next song back, so with Smart fades on nothing blends in and the song ends by itself. Older versions refuse
+     it, and the timer that's running stays. until = the picked time (this screen set it); without it, only a
+     timer that ends right about when this song does counts. Resolves to true once handed over. */
+  async _sleepHold(P, pid, until) {
+    const s = this._st(P), qid = s && s.attributes.active_queue;
+    if (!qid || s.state !== 'playing' || this._isLiveRaw(s) || (this._sleepNo && this._sleepNo[pid])) return false;
+    let set = false;
+    try {
+      const q = await this._ma('player_queues/get', { queue_id: qid }), it = q && q.current_item;
+      const len = +(it && (it.duration || (it.media_item && it.media_item.duration))) || 0;
+      if (!len || q.state !== 'playing' || (it.media_item || {}).media_type === 'radio') return false;
+      const now = Date.now() - this._clockSkew(), run = q.elapsed_time_last_updated ? Math.max(0, now / 1000 - q.elapsed_time_last_updated) : 0;
+      const end = Date.now() + (len - (+q.elapsed_time || 0) - run) * 1000, at = ((this._sleepAt || {})[pid] || 0) * 1000;
+      if (until ? until > end : !at || Math.abs(at - end) > 20000) return false;
+      set = true;
+      const x = await this._ma('players/sleep_timer/set', { player_id: pid, mode: 'end_of_item' });
+      if (typeof x === 'number') this._sleepAt[pid] = x;
+      delete (this._sleepWant || {})[pid]; (this._sleepHeld = this._sleepHeld || {})[pid] = Date.now() + 900000;
+      this._onHass(); return true;
+    } catch (e) { if (set) (this._sleepNo = this._sleepNo || {})[pid] = true; return false; }
+  }
   /* Skips, fades and a changed Up next move the end of that song: work it out again when a new song starts (only the
      timer set on this screen, and only while it's still the one running). */
   _sleepAgain() {
     const P = this._player, pid = this._sleepPid(P), w = (this._sleepWant || {})[pid];
-    if (!w || w.until - Date.now() < 5000) return;
+    if (!w) return;
     clearTimeout(this._sleepT);
     this._sleepT = setTimeout(async () => {
       try {
         const now = await this._ma('players/sleep_timer/get', { player_id: pid });
         if (typeof now !== 'number' || Math.abs(now - w.at) > 5) { delete this._sleepWant[pid]; return; }
+        if (await this._sleepHold(P, pid, w.until)) return;
         const left = Math.round((w.until - Date.now()) / 1000); if (left < 1) return;
         const sec = await this._sleepSecs(P, left);
         if (Math.abs(Date.now() / 1000 + sec - w.at) < 5) return;
@@ -3971,7 +3996,8 @@ class MAEasyPlayerCard extends HTMLElement {
       this._sleepAt[pid] = Date.now() / 1000 + sec; this._onHass();
       this._do(this._ma('players/sleep_timer/set', { player_id: pid, seconds: sec }).then((r) => {
         const at = typeof r === 'number' ? r : Date.now() / 1000 + sec;
-        this._sleepAt[pid] = at; (this._sleepWant = this._sleepWant || {})[pid] = { until, at }; this._onHass();
+        this._sleepAt[pid] = at; (this._sleepWant = this._sleepWant || {})[pid] = { until, at }; this._sleepHeld = {}; this._onHass();
+        if (song) this._sleepHold(P, pid, until); /* the picked time is within this song already */
       }), song ? T_('Music stops after the song playing in {0} min', v) : T_('Music stops in {0} min', v));
     }
   }

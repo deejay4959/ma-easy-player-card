@@ -38,7 +38,7 @@ What that means for you:
 - **Menu position.** `menu_position` puts the menu on the `left`, `right`, `top` or `bottom` of the card. Without it nothing changes. If your dashboard has its own bar at the bottom of the screen, `menu_space` keeps the menu clear of it. Thanks to Han_Wee_T on the community forum for the idea.
 - **"Starting…"** Pick new music and Now Playing shows it right away, instead of the old song for a few seconds.
 - **Top songs.** An artist's page shows their top songs, with a button to play them; a genre on Discover gets a button for the songs you've played most.
-- **The sleep timer lets the song finish.** When the time is up, the song playing ends and then the music stops. Radio stops on the minute.
+- **The sleep timer lets the song finish.** When the time is up, the song playing ends and then the music stops. With Music Assistant 2.11 and Smart fades on, the next song isn't blended in either, as long as a screen with the card is open when the last song plays. Radio stops on the minute.
 - **Add to a playlist** keeps the playlist you just used at the top for two minutes, and tells you when Music Assistant didn't add the song.
 - **Fewer blurry covers on radio.** Some covers from TheAudioDB are small pictures blown up to a normal size. The card now looks for a sharper copy of those too.
 - **Clear message when a group is offline.** If all the speakers in a Music Assistant group are offline, the Speakers page says so, and so does the message when you try to play something.
