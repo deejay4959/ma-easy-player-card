@@ -32,6 +32,17 @@ What that means for you:
 
 ---
 
+## What's new in 2.15.0
+
+- **Radio presets.** While a station plays, forward, back and a swipe of the cover step through your favorite stations, round and round, like the presets on a car radio. Flick past a few and only the one you land on starts. Tap the heart on Now Playing (or long-press a station on the Radio page) to choose your presets. With fewer than two favorites, all your stations are used. `radio_presets: all` always uses the whole library, `off` brings back plain next / previous.
+- **Menu position.** `menu_position` puts the menu on the `left`, `right`, `top` or `bottom` of the card. Without it nothing changes. If your dashboard has its own bar at the bottom of the screen, `menu_space` keeps the menu clear of it. Thanks to Han_Wee_T on the community forum for the idea.
+- **"Starting…"** Pick new music and Now Playing shows it right away, instead of the old song for a few seconds.
+- **Top songs.** An artist's page shows their top songs, with a button to play them; a genre on Discover gets a button for the songs you've played most.
+- **The sleep timer lets the song finish.** When the time is up, the song playing ends and then the music stops. Radio stops on the minute.
+- **Add to a playlist** keeps the playlist you just used at the top for two minutes, and tells you when Music Assistant didn't add the song.
+- **Fix: the station logo badge on radio** could show the song's cover while the big cover stayed blurry. Thanks to @Schlichi83 (#19).
+- **Fix:** opening a question box could take away the Remove button of the first song in Up next.
+
 ## What's new in 2.14.0
 
 A big one again, with a lot of it from @Schlichi83. Thank you!
@@ -410,6 +421,9 @@ include:
 | `radio_stale` | number | `420` | Radio: some stations keep the last song title through ads and news. After this many seconds with the same song the station shows again. `0` = off. |
 | `library_view` | string | tiles | What Artists, Albums, Playlists, Radio and Audiobooks start as: `tiles` or `list`. The button on those pages switches, and each screen remembers it. |
 | `list_nav` | string | slider | Long A–Z lists (40 items or more): `slider` on the right edge, `letters` for a # A–Z bar, or `off` for the Load more button. |
+| `menu_position` | string | automatic | Where the menu goes: `left`, `right`, `top` or `bottom`. Automatic is the left side, or a row above on narrow cards. On phones, `left` and `right` stay a row above. |
+| `menu_space` | number | – | With `menu_position: bottom`: pixels to keep free below the menu, for a dashboard's own bottom bar (try 80 to 100). |
+| `radio_presets` | string | favorites | What forward, back and a cover swipe step through on radio: your favorite stations, `all` stations in the library, or `off` for plain next / previous. |
 | `cover_swipe` | boolean | `true` | Now Playing: swipe the cover left for the next track, right for the previous one. |
 | `recent_count` | number | `6` | While nothing plays, Now Playing shows "Recently heard" from Music Assistant's play log (this speaker first, then the rest; songs left out). 0 = off. Needs mass_queue. |
 | `discover_rows` | number | `12` | Discover: most Music Assistant suggestion rows to show. |
@@ -426,7 +440,7 @@ include:
 | `lyrics_entity` | string | none | An `input_boolean` that turns lyrics on and off for every card that uses it (tablets, phones and TV views together). The Lyrics button toggles it. Without it, each screen remembers its own choice. |
 | `lyrics_offset` | number | `0` | Seconds to shift the lyrics highlight. Positive if the lyrics lag behind the singing, negative if they run ahead. |
 | `save_playlist` | boolean | `false` | Adds a **Save** button in the Up next tray that saves the queue as a new Music Assistant playlist. Needs `mass_queue`. |
-| `sleep_timer` | boolean | `true` | Shows the **sleep timer** (moon) button left of the Sound button. Uses Music Assistant's own timer, so the speaker stops even with no screen open. Needs `mass_queue`. Hidden on `display_only` views. |
+| `sleep_timer` | boolean | `true` | Shows the **sleep timer** (moon) button left of the Sound button. The song playing when the time is up finishes first. Uses Music Assistant's own timer, so the speaker stops even with no screen open. Needs `mass_queue`. Hidden on `display_only` views. |
 | `swipe_remove` | string | ask | Up next: swiping a song left shows a **Remove** button to tap; `instant` removes it right away. |
 | `queue_settings` | boolean | `true` | Shows the **Smart fades** and **Autoplay** switches at the top of the Up next tray (Music Assistant's own settings for that speaker). Needs `mass_queue`. |
 | `equalizer` | boolean | `true` | Shows the **Sound** button left of the volume icon (bass, mid, treble and presets from Music Assistant's tone controls). Needs `mass_queue`. Hidden on `display_only` views. |
