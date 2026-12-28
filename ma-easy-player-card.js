@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.15.0-test2';
+const CCM_VERSION = '2.15.0-test3';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -1749,7 +1749,10 @@ class MAEasyPlayerCard extends HTMLElement {
       const w = p.w, bad = w <= 0 || p.grey;
       /* Much wider than tall: a video thumbnail with the cover stretched to fit. A real square cover looks better. */
       const wide = !bad && p.h > 0 && w / p.h > 1.25;
-      if (bad || wide || w < min) {
+      /* TheAudioDB (Music Assistant's covers for many radio songs) has small covers that were blown up to 500–700 px
+         before they were uploaded: the size looks fine, the picture is blurry. Look for a larger one. */
+      const blown = !bad && w < 1000 && /^https?:\/\/([^/]+\.)?theaudiodb\.com\//i.test(pic);
+      if (bad || wide || blown || w < min) {
         let tries = [[artist, title]];
         /* Some stations put "Artist - Title" in the title. */
         const m = String(title).match(/^(.+?)\s+-\s+(.+)$/);

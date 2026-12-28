@@ -40,6 +40,7 @@ What that means for you:
 - **Top songs.** An artist's page shows their top songs, with a button to play them; a genre on Discover gets a button for the songs you've played most.
 - **The sleep timer lets the song finish.** When the time is up, the song playing ends and then the music stops. Radio stops on the minute.
 - **Add to a playlist** keeps the playlist you just used at the top for two minutes, and tells you when Music Assistant didn't add the song.
+- **Fewer blurry covers on radio.** Some covers from TheAudioDB are small pictures blown up to a normal size. The card now looks for a sharper copy of those too.
 - **Clear message when a group is offline.** If all the speakers in a Music Assistant group are offline, the Speakers page says so, and so does the message when you try to play something.
 - **Fix: the station logo badge on radio** could show the song's cover while the big cover stayed blurry. Thanks to @Schlichi83 (#19). The badge also sits a little further out, over the whole corner of the cover.
 - **Fix:** opening a question box could take away the Remove button of the first song in Up next.
