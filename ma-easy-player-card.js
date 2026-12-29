@@ -4,7 +4,7 @@
  * and optionally mass_queue (Music Assistant Queue Actions) for the queue tray and grouping checks.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const CCM_VERSION = '2.15.0';
+const CCM_VERSION = '2.15.1-test1';
 
 /* Languages. The card follows the language of the Home Assistant user's profile; `language: en` (or de, …)
    in the card config picks one. Texts are looked up by their English wording in MAEP_STRINGS (end of this file);
@@ -1459,7 +1459,7 @@ class MAEasyPlayerCard extends HTMLElement {
       if (!ent.startsWith('input_number.') && !Number.isFinite(a.volume_level)) continue;
       seen.add(ent);
       const level = this._volLevel(ent);
-      rows.push({ member: m, entity: ent, label: this._name(m), level, vol: Math.round(level * 100), muted: this._muted(m) });
+      rows.push({ member: m, entity: ent, label: this._name(m), level, vol: Math.round(level * 100), muted: this._muted(m), off: st.state === 'off' });
     }
     return rows.length > 1 ? rows : [];
   }
@@ -1470,7 +1470,10 @@ class MAEasyPlayerCard extends HTMLElement {
     return Math.min(100, Math.max(0, n)) / 100;
   }
   _groupKey(rows) { return this._player + '|' + rows.map((x) => x.member).sort().join(','); }
-  _groupLevel(rows) { return rows.reduce((t, x) => t + x.level, 0) / rows.length; }
+  /* Music Assistant's group volume is the level of its loudest speaker that's on, so the bar and − / + start
+   * from that (#20: starting from the average, + could turn the group down). When the card moves the speakers itself, it's the average. */
+  _groupLevel(rows) { return this._groupPid(rows) ? this._groupTop(rows) : rows.reduce((t, x) => t + x.level, 0) / rows.length; }
+  _groupTop(rows) { const on = rows.filter((x) => !x.off); return Math.max(...(on.length ? on : rows).map((x) => x.level)); }
   _groupMuted(rows) { return rows.every((x) => x.muted); }
   /* Music Assistant can do the group itself when every speaker is a plain Music Assistant speaker. */
   _groupPid(rows) {
@@ -1482,14 +1485,18 @@ class MAEasyPlayerCard extends HTMLElement {
   _groupVolSet(rows, v) {
     v = Math.min(1, Math.max(0, v));
     const pid = this._groupPid(rows);
-    if (pid) return this._ma('players/cmd/group_volume', { player_id: pid, volume_level: Math.round(v * 100) }).catch(() => this._groupVolSpread(rows, v));
+    if (pid) return this._ma('players/cmd/group_volume', { player_id: pid, volume_level: Math.round(v * 100) }).catch(() => this._groupVolShift(rows, v - this._groupTop(rows)));
     return this._groupVolSpread(rows, v);
   }
+  _groupVolShift(rows, by) { return Promise.all(rows.map((x) => this._volSet(x.entity, x.level + by))); }
   /* Move every speaker by the same amount so the average lands on v (speakers at 0 or 100 pass their share on). */
   _groupVolSpread(rows, v) {
     const clamp = (x) => Math.min(1, Math.max(0, x)), total = v * rows.length;
     let lo = -1, hi = 1;
     for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (rows.reduce((t, x) => t + clamp(x.level + mid), 0) < total) lo = mid; else hi = mid; }
+    /* Less than 1% rounds back to where it was, and the button would seem stuck. */
+    const gap = total - rows.reduce((t, x) => t + x.level, 0);
+    if (Math.abs(gap) > 1e-6 && Math.abs(hi) < 0.01) hi = gap > 0 ? 0.01 : -0.01;
     return Promise.all(rows.map((x) => this._volSet(x.entity, clamp(x.level + hi))));
   }
   _groupMute(rows, want) {
