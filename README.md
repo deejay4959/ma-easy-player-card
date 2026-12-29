@@ -32,6 +32,11 @@ What that means for you:
 
 ---
 
+## What's new in 2.15.1
+
+- **Fix: group volume with speakers at different levels.** Pressing **+** could turn a group down. The bar and the − / + buttons now start from the loudest speaker, the same way Music Assistant does, so the group's bar shows the loudest speaker's level instead of the average. Thanks to @digitalmacdonald (#20).
+- **Fix:** without Music Assistant Queue Actions, **−** could get stuck on a group with speakers at different levels.
+
 ## What's new in 2.15.0
 
 - **Radio presets.** While a station plays, forward, back and a swipe of the cover step through your favorite stations, round and round, like the presets on a car radio. Flick past a few and only the one you land on starts. Tap the heart on Now Playing (or long-press a station on the Radio page) to choose your presets. With fewer than two favorites, all your stations are used. `radio_presets: all` always uses the whole library, `off` brings back plain next / previous.
@@ -312,7 +317,7 @@ On Home Assistant older than 2026.11, use **HACS** instead: add the same link as
 ### Manual
 
 1. Download `ma-easy-player-card.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.14.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/ma-easy-player-card.js?v=2.15.1` as a **JavaScript module**.
    If you use **This device as a speaker**, also copy `ma-easy-player-sendspin.js` into the same folder (no resource needed for it).
 3. Refresh your browser (Ctrl+Shift+R).
 
@@ -393,7 +398,7 @@ include:
 | `stop_all_script` | string | none | Script to run for **Stop all music**. |
 | `show_stop_all` | boolean | `true` | Set to `false` to hide the **Stop all music** button. |
 | `volume_step` | number | `5` | Volume change per − / + press. |
-| `group_volume` | boolean | `true` | When the selected speaker plays to a group, the volume bar and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute. Uses Music Assistant's own group volume when Music Assistant Queue Actions is installed. Set to `false` to control only the selected speaker. |
+| `group_volume` | boolean | `true` | When the selected speaker plays to a group, the volume bar and mute work on the whole group, and a two-speaker button shows each speaker's own volume and mute. Uses Music Assistant's own group volume when Music Assistant Queue Actions is installed; the bar then shows the loudest speaker's level. Set to `false` to control only the selected speaker. |
 | `pinned` | list | `[]` | Speakers listed first on the Speakers screen. |
 | `presets` | list | `[]` | One-tap groups (`name`, `leader`, `members`). |
 | `exclude` | list | `[]` | Speakers hidden from the Speakers screen. |
